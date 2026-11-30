@@ -1810,6 +1810,8 @@ Route::get('/warehouse-stock-opnames', [\App\Http\Controllers\WarehouseStockOpna
 Route::get('/warehouse-stock-opnames/create', [\App\Http\Controllers\WarehouseStockOpnameController::class, 'create'])->name('warehouse-stock-opnames.create');
 Route::post('/warehouse-stock-opnames', [\App\Http\Controllers\WarehouseStockOpnameController::class, 'store'])->name('warehouse-stock-opnames.store');
 Route::get('/warehouse-stock-opnames/{id}', [\App\Http\Controllers\WarehouseStockOpnameController::class, 'show'])->name('warehouse-stock-opnames.show');
+Route::get('/warehouse-stock-opnames/{id}/export-excel', [\App\Http\Controllers\WarehouseStockOpnameController::class, 'exportExcel'])->name('warehouse-stock-opnames.export-excel');
+Route::get('/warehouse-stock-opnames/{id}/export-pdf', [\App\Http\Controllers\WarehouseStockOpnameController::class, 'exportPdf'])->name('warehouse-stock-opnames.export-pdf');
 Route::get('/warehouse-stock-opnames/{id}/edit', [\App\Http\Controllers\WarehouseStockOpnameController::class, 'edit'])->name('warehouse-stock-opnames.edit');
 Route::put('/warehouse-stock-opnames/{id}', [\App\Http\Controllers\WarehouseStockOpnameController::class, 'update'])->name('warehouse-stock-opnames.update');
 Route::delete('/warehouse-stock-opnames/{id}', [\App\Http\Controllers\WarehouseStockOpnameController::class, 'destroy'])->name('warehouse-stock-opnames.destroy');

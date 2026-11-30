@@ -1,16 +1,30 @@
 <template>
   <AppLayout>
     <div class="w-full py-8 px-4">
-      <div class="flex justify-between items-center mb-6">
+      <div class="flex justify-between items-center mb-6 gap-3 flex-wrap">
         <h1 class="text-2xl font-bold text-gray-800 flex items-center gap-2">
           <i class="fa-solid fa-clipboard-check text-blue-500"></i> Detail Warehouse Stock Opname
         </h1>
-        <Link
-          :href="route('warehouse-stock-opnames.index')"
-          class="bg-gray-500 hover:bg-gray-700 text-white font-bold py-2 px-4 rounded"
-        >
-          <i class="fas fa-arrow-left mr-2"></i> Kembali
-        </Link>
+        <div class="flex items-center gap-2 flex-wrap">
+          <a
+            :href="route('warehouse-stock-opnames.export-excel', stockOpname.id)"
+            class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded"
+          >
+            <i class="fas fa-file-excel mr-2"></i> Excel
+          </a>
+          <a
+            :href="route('warehouse-stock-opnames.export-pdf', stockOpname.id)"
+            class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded"
+          >
+            <i class="fas fa-file-pdf mr-2"></i> PDF
+          </a>
+          <Link
+            :href="route('warehouse-stock-opnames.index')"
+            class="bg-gray-500 hover:bg-gray-700 text-white font-bold py-2 px-4 rounded"
+          >
+            <i class="fas fa-arrow-left mr-2"></i> Kembali
+          </Link>
+        </div>
       </div>
 
       <!-- Header Info -->
@@ -158,7 +172,23 @@
 
       <!-- Items Table -->
       <div class="bg-white rounded-xl shadow-lg overflow-hidden">
-        <h3 class="text-lg font-semibold text-gray-800 p-6 mb-0 border-b">Items ({{ stockOpname.items?.length || 0 }})</h3>
+        <div class="flex justify-between items-center gap-3 flex-wrap p-6 border-b">
+          <h3 class="text-lg font-semibold text-gray-800 mb-0">Items ({{ stockOpname.items?.length || 0 }})</h3>
+          <div class="flex items-center gap-2">
+            <a
+              :href="route('warehouse-stock-opnames.export-excel', stockOpname.id)"
+              class="px-3 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-semibold rounded-lg"
+            >
+              <i class="fas fa-file-excel mr-1"></i> Download Excel
+            </a>
+            <a
+              :href="route('warehouse-stock-opnames.export-pdf', stockOpname.id)"
+              class="px-3 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded-lg"
+            >
+              <i class="fas fa-file-pdf mr-1"></i> Download PDF
+            </a>
+          </div>
+        </div>
         <div class="overflow-x-auto">
           <table class="min-w-full divide-y divide-gray-200">
             <thead class="bg-gray-50">

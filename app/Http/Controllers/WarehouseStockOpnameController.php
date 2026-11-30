@@ -2,15 +2,18 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\WarehouseStockOpnameExport;
 use App\Models\WarehouseStockOpname;
 use App\Models\WarehouseStockOpnameItem;
 use App\Models\WarehouseStockOpnameApprovalFlow;
 use App\Models\WarehouseStockOpnameAdjustment;
 use App\Services\NotificationService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Facades\Excel;
 
 class WarehouseStockOpnameController extends Controller
 {
@@ -436,6 +439,49 @@ class WarehouseStockOpnameController extends Controller
             'users' => $users,
             'user_outlet_id' => $user->id_outlet ?? null,
         ]);
+    }
+
+    /**
+     * Export detail warehouse stock opname ke Excel.
+     */
+    public function exportExcel($id)
+    {
+        $stockOpname = $this->loadStockOpnameForExport($id);
+        $filename = 'Warehouse_Stock_Opname_'.preg_replace('/[^a-zA-Z0-9_-]/', '_', $stockOpname->opname_number).'.xlsx';
+
+        return Excel::download(new WarehouseStockOpnameExport($stockOpname), $filename);
+    }
+
+    /**
+     * Export detail warehouse stock opname ke PDF.
+     */
+    public function exportPdf($id)
+    {
+        $stockOpname = $this->loadStockOpnameForExport($id);
+        $items = $stockOpname->items
+            ->sortBy(fn ($item) => $item->inventoryItem?->item?->name ?? '')
+            ->values();
+
+        $pdf = Pdf::loadView('exports.warehouse_stock_opname_pdf', [
+            'stockOpname' => $stockOpname,
+            'items' => $items,
+        ])->setPaper('a4', 'landscape');
+
+        $filename = 'Warehouse_Stock_Opname_'.preg_replace('/[^a-zA-Z0-9_-]/', '_', $stockOpname->opname_number).'.pdf';
+
+        return $pdf->download($filename);
+    }
+
+    protected function loadStockOpnameForExport($id): WarehouseStockOpname
+    {
+        return WarehouseStockOpname::with([
+            'warehouse',
+            'warehouseDivision',
+            'creator',
+            'items.inventoryItem.item.smallUnit',
+            'items.inventoryItem.item.mediumUnit',
+            'items.inventoryItem.item.largeUnit',
+        ])->findOrFail($id);
     }
 
     /**
