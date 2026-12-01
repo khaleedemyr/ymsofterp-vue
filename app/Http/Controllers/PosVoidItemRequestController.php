@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Exports\PosVoidBillFromPosExport;
 use App\Services\NotificationService;
+use App\Services\PosOutletSettingsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -102,6 +103,41 @@ class PosVoidItemRequestController extends Controller
         }
 
         return $found->values();
+    }
+
+    /**
+     * POS: baca setting void HO approval untuk outlet (kode = qr_code).
+     * Default enabled=true jika belum ada row / tabel belum dibuat.
+     */
+    public function getSettingsFromPos(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'kode_outlet' => 'required|string',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 400);
+        }
+
+        $kodeOutlet = (string) $request->input('kode_outlet');
+        $outlet = DB::table('tbl_data_outlet')->where('qr_code', $kodeOutlet)->first();
+        if (! $outlet) {
+            return response()->json(['success' => false, 'message' => 'Outlet not found'], 404);
+        }
+
+        $enabled = PosOutletSettingsService::isVoidHoApprovalEnabled($kodeOutlet);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'kode_outlet' => $kodeOutlet,
+                'void_ho_approval_enabled' => $enabled,
+            ],
+        ]);
     }
 
     /**
@@ -207,6 +243,14 @@ class PosVoidItemRequestController extends Controller
         $outlet = DB::table('tbl_data_outlet')->where('qr_code', $kodeOutlet)->first();
         if (! $outlet) {
             return response()->json(['success' => false, 'message' => 'Outlet not found'], 404);
+        }
+
+        if (! PosOutletSettingsService::isVoidHoApprovalEnabled($kodeOutlet)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Approval HO void dinonaktifkan untuk outlet ini. Void langsung di POS tanpa request HO.',
+                'void_ho_approval_enabled' => false,
+            ], 403);
         }
 
         $orderNomorForInsert = null;

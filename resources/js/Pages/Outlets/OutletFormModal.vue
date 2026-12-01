@@ -25,6 +25,7 @@ const form = useForm({
   url_places: '',
   sn: '',
   activation_code: '',
+  void_ho_approval_enabled: true,
 });
 
 watch(() => props.show, (val) => {
@@ -40,6 +41,9 @@ watch(() => props.show, (val) => {
     form.url_places = props.outlet.url_places || '';
     form.sn = props.outlet.sn || '';
     form.activation_code = props.outlet.activation_code || '';
+    form.void_ho_approval_enabled = props.outlet.void_ho_approval_enabled !== false
+      && props.outlet.void_ho_approval_enabled !== 0
+      && props.outlet.void_ho_approval_enabled !== '0';
   } else if (val && props.mode === 'create') {
     form.nama_outlet = '';
     form.lokasi = '';
@@ -52,6 +56,7 @@ watch(() => props.show, (val) => {
     form.url_places = '';
     form.sn = '';
     form.activation_code = '';
+    form.void_ho_approval_enabled = true;
   }
 });
 
@@ -74,6 +79,7 @@ function handlePickLocation({ lat, long, alamat }) {
 
 async function submit() {
   isSubmitting.value = true;
+  form.void_ho_approval_enabled = !!form.void_ho_approval_enabled;
   if (props.mode === 'create') {
     form.post(route('outlets.store'), {
       onSuccess: () => {
@@ -194,6 +200,24 @@ function closeModal() {
               <label class="block text-sm font-medium text-gray-700">Activation Code</label>
               <input v-model="form.activation_code" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:ring-blue-500 focus:border-blue-500" maxlength="100" placeholder="Activation Code" />
               <div v-if="form.errors.activation_code" class="text-xs text-red-500 mt-1">{{ form.errors.activation_code }}</div>
+            </div>
+
+            <div class="rounded-lg border border-indigo-100 bg-indigo-50/60 p-4">
+              <label class="flex items-start gap-3 cursor-pointer">
+                <input
+                  v-model="form.void_ho_approval_enabled"
+                  type="checkbox"
+                  class="mt-1 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span>
+                  <span class="block text-sm font-semibold text-gray-800">Void wajib approval HO (POS)</span>
+                  <span class="block text-xs text-gray-600 mt-1">
+                    ON: hapus item tersimpan / void order unpaid / void bill paid menunggu HO.
+                    OFF: void langsung di level POS (seperti dulu).
+                  </span>
+                </span>
+              </label>
+              <div v-if="form.errors.void_ho_approval_enabled" class="text-xs text-red-500 mt-1">{{ form.errors.void_ho_approval_enabled }}</div>
             </div>
           </div>
           

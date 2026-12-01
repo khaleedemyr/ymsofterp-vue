@@ -7,6 +7,7 @@ use Inertia\Inertia;
 use App\Models\Outlet;
 use App\Models\Region;
 use App\Models\ActivityLog;
+use App\Services\PosOutletSettingsService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use SimpleSoftwareIO\QrCode\Facades\QrCode;
@@ -29,6 +30,18 @@ class OutletController extends Controller
             $query->where('status', $status);
         }
         $outlets = $query->orderBy('id_outlet', 'desc')->paginate(10)->withQueryString();
+
+        $settingMap = PosOutletSettingsService::mapVoidHoApprovalEnabled(
+            collect($outlets->items())->pluck('qr_code')->all()
+        );
+        $outlets->getCollection()->transform(function ($outlet) use ($settingMap) {
+            $code = (string) ($outlet->qr_code ?? '');
+            $outlet->void_ho_approval_enabled = array_key_exists($code, $settingMap)
+                ? (bool) $settingMap[$code]
+                : true;
+
+            return $outlet;
+        });
         
         return Inertia::render('Outlets/Index', [
             'outlets' => $outlets,
@@ -62,7 +75,13 @@ class OutletController extends Controller
             'url_places' => 'nullable|string',
             'sn' => 'nullable|string|max:100',
             'activation_code' => 'nullable|string|max:100',
+            'void_ho_approval_enabled' => 'nullable|boolean',
         ]);
+
+        $voidHoEnabled = $request->has('void_ho_approval_enabled')
+            ? $request->boolean('void_ho_approval_enabled')
+            : true;
+        unset($validated['void_ho_approval_enabled']);
         
         // Always set status to 'A' for new records
         $validated['status'] = 'A';
@@ -73,6 +92,7 @@ class OutletController extends Controller
         }
         
         $outlet = Outlet::create($validated);
+        PosOutletSettingsService::setVoidHoApprovalEnabled($outlet->qr_code, $voidHoEnabled);
         
         ActivityLog::create([
             'user_id' => Auth::id(),
@@ -102,7 +122,13 @@ class OutletController extends Controller
             'url_places' => 'nullable|string',
             'sn' => 'nullable|string|max:100',
             'activation_code' => 'nullable|string|max:100',
+            'void_ho_approval_enabled' => 'nullable|boolean',
         ]);
+
+        $voidHoEnabled = $request->has('void_ho_approval_enabled')
+            ? $request->boolean('void_ho_approval_enabled')
+            : true;
+        unset($validated['void_ho_approval_enabled']);
         
         try {
             $outlet = Outlet::find($id);
@@ -112,6 +138,7 @@ class OutletController extends Controller
             
             $oldData = $outlet->toArray();
             $outlet->update($validated);
+            PosOutletSettingsService::setVoidHoApprovalEnabled($outlet->qr_code, $voidHoEnabled);
             
             ActivityLog::create([
                 'user_id' => Auth::id(),
