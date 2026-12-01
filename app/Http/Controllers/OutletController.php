@@ -38,7 +38,7 @@ class OutletController extends Controller
             $code = (string) ($outlet->qr_code ?? '');
             $outlet->void_ho_approval_enabled = array_key_exists($code, $settingMap)
                 ? (bool) $settingMap[$code]
-                : true;
+                : false;
 
             return $outlet;
         });
@@ -80,7 +80,7 @@ class OutletController extends Controller
 
         $voidHoEnabled = $request->has('void_ho_approval_enabled')
             ? $request->boolean('void_ho_approval_enabled')
-            : true;
+            : false;
         unset($validated['void_ho_approval_enabled']);
         
         // Always set status to 'A' for new records
@@ -127,7 +127,7 @@ class OutletController extends Controller
 
         $voidHoEnabled = $request->has('void_ho_approval_enabled')
             ? $request->boolean('void_ho_approval_enabled')
-            : true;
+            : false;
         unset($validated['void_ho_approval_enabled']);
         
         try {

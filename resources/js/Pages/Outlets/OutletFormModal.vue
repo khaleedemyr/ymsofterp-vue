@@ -25,7 +25,7 @@ const form = useForm({
   url_places: '',
   sn: '',
   activation_code: '',
-  void_ho_approval_enabled: true,
+  void_ho_approval_enabled: false,
 });
 
 watch(() => props.show, (val) => {
@@ -41,9 +41,9 @@ watch(() => props.show, (val) => {
     form.url_places = props.outlet.url_places || '';
     form.sn = props.outlet.sn || '';
     form.activation_code = props.outlet.activation_code || '';
-    form.void_ho_approval_enabled = props.outlet.void_ho_approval_enabled !== false
-      && props.outlet.void_ho_approval_enabled !== 0
-      && props.outlet.void_ho_approval_enabled !== '0';
+    form.void_ho_approval_enabled = props.outlet.void_ho_approval_enabled === true
+      || props.outlet.void_ho_approval_enabled === 1
+      || props.outlet.void_ho_approval_enabled === '1';
   } else if (val && props.mode === 'create') {
     form.nama_outlet = '';
     form.lokasi = '';
@@ -56,7 +56,7 @@ watch(() => props.show, (val) => {
     form.url_places = '';
     form.sn = '';
     form.activation_code = '';
-    form.void_ho_approval_enabled = true;
+    form.void_ho_approval_enabled = false;
   }
 });
 

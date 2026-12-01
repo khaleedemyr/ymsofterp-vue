@@ -8,16 +8,16 @@ use Illuminate\Support\Facades\Schema;
 class PosOutletSettingsService
 {
     /**
-     * Default ON agar perilaku tetap sama seperti sekarang bila setting belum ada.
+     * Default OFF (void langsung di POS) bila setting belum ada / tabel belum dibuat.
      */
     public static function isVoidHoApprovalEnabled(?string $kodeOutlet): bool
     {
         if ($kodeOutlet === null || trim($kodeOutlet) === '') {
-            return true;
+            return false;
         }
 
         if (! Schema::hasTable('pos_outlet_settings')) {
-            return true;
+            return false;
         }
 
         $row = DB::table('pos_outlet_settings')
@@ -25,7 +25,7 @@ class PosOutletSettingsService
             ->first();
 
         if (! $row) {
-            return true;
+            return false;
         }
 
         return (int) $row->void_ho_approval_enabled === 1;
@@ -87,7 +87,7 @@ class PosOutletSettingsService
 
         $map = [];
         foreach ($codes as $code) {
-            $map[$code] = true;
+            $map[$code] = false;
         }
 
         if ($codes === [] || ! Schema::hasTable('pos_outlet_settings')) {
