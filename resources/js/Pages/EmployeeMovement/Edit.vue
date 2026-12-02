@@ -23,6 +23,7 @@ const props = defineProps({
 });
 
 const form = useForm({
+  _method: 'put',
   employee_id: props.movement.employee_id || '',
   employee_name: props.movement.employee_name || '',
   employee_position: props.movement.employee_position || '',
@@ -430,9 +431,18 @@ const submit = () => {
   form.kpi_required = form.kpi_required ? 1 : 0;
   form.psikotest_required = form.psikotest_required ? 1 : 0;
   form.training_attendance_required = form.training_attendance_required ? 1 : 0;
+
+  // Keep employee identity even if search UI was only showing the name
+  if (!form.employee_id && props.movement?.employee_id) {
+    form.employee_id = props.movement.employee_id;
+  }
+  if (!form.employee_name && props.movement?.employee_name) {
+    form.employee_name = props.movement.employee_name;
+  }
   
   // Convert approvers array to IDs for submission
-  form.approvers = form.approvers.map(approver => approver.id);
+  form.approvers = form.approvers.map(approver => (typeof approver === 'object' ? approver.id : approver))
+    .filter((id) => id != null && id !== '');
 
   // Show confirmation dialog with summary
   Swal.fire({
@@ -470,7 +480,8 @@ const submit = () => {
     showLoaderOnConfirm: true,
     preConfirm: () => {
       return new Promise((resolve) => {
-        form.put(route('employee-movements.update', props.movement.id), {
+        // PUT + multipart FormData is not parsed by PHP; spoof via POST + _method.
+        form.post(route('employee-movements.update', props.movement.id), {
           onSuccess: () => {
             resolve();
           },

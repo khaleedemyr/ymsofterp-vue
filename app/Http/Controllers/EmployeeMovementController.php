@@ -225,7 +225,10 @@ class EmployeeMovementController extends Controller
         $employeeId = $request->input('employee_id');
 
         $query = EmployeeMovement::query()
-            ->with(['employee:id,nama_lengkap,nik,id_jabatan,id_outlet,division_id,tanggal_masuk'])
+            ->with([
+                'employee:id,nama_lengkap,nik,id_jabatan,id_outlet,division_id,tanggal_masuk',
+                'creator:id,nama_lengkap',
+            ])
             ->leftJoin('users', 'employee_movements.employee_id', '=', 'users.id')
             ->leftJoin('tbl_data_jabatan', 'users.id_jabatan', '=', 'tbl_data_jabatan.id_jabatan')
             ->leftJoin('tbl_data_outlet', 'users.id_outlet', '=', 'tbl_data_outlet.id_outlet')
@@ -1161,6 +1164,14 @@ class EmployeeMovementController extends Controller
     public function update(Request $request, EmployeeMovement $employeeMovement)
     {
         $processedRequest = $this->preprocessRequestData($request);
+
+        // Multipart PUT can arrive without body fields; keep existing employee identity.
+        if (! $processedRequest->filled('employee_id') && $employeeMovement->employee_id) {
+            $processedRequest->merge(['employee_id' => $employeeMovement->employee_id]);
+        }
+        if (! $processedRequest->filled('employee_name') && $employeeMovement->employee_name) {
+            $processedRequest->merge(['employee_name' => $employeeMovement->employee_name]);
+        }
 
         // Validasi dasar
         $validated = $processedRequest->validate([

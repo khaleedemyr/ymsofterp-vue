@@ -199,7 +199,7 @@ function getInitials(name) {
                 <th>Posisi</th>
                 <th>Divisi</th>
                 <th>Status</th>
-                <th>Dibuat</th>
+                <th>Dibuat Oleh</th>
                 <th>Aksi</th>
               </tr>
             </thead>
@@ -221,8 +221,13 @@ function getInitials(name) {
                     {{ getStatusText(movement.status) }}
                   </span>
                 </td>
-                <td class="text-slate-500 whitespace-nowrap">
-                  {{ new Date(movement.created_at).toLocaleDateString('id-ID') }}
+                <td class="whitespace-nowrap">
+                  <div class="font-medium text-slate-800">
+                    {{ movement.creator?.nama_lengkap || movement.created_by_name || '-' }}
+                  </div>
+                  <div class="text-xs text-slate-500 mt-0.5">
+                    {{ new Date(movement.created_at).toLocaleDateString('id-ID') }}
+                  </div>
                 </td>
                 <td>
                   <div class="em-action-group">
