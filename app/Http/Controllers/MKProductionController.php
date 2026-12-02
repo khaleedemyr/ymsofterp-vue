@@ -962,7 +962,7 @@ class MKProductionController extends Controller
     public function generateSerials(Request $request, $id)
     {
         $validated = $request->validate([
-            'production_date' => 'required|date',
+            'production_date' => 'nullable|date',
             'repack_unit_id' => 'nullable|integer|exists:units,id',
             'repack_qty' => 'nullable|numeric|min:0.01',
         ]);
@@ -976,6 +976,7 @@ class MKProductionController extends Controller
                 'mp.qty_jadi',
                 'mp.warehouse_id',
                 'mp.batch_number',
+                'mp.production_date',
                 'i.exp',
                 'i.small_unit_id',
                 'i.medium_unit_id',
@@ -993,7 +994,9 @@ class MKProductionController extends Controller
         $qtyIn = (float) ($prod->qty_jadi ?: 0);
         $repackUnitId = $request->input('repack_unit_id');
         $repackQty = (float) $request->input('repack_qty', 0);
-        $productionDate = $validated['production_date'];
+        $productionDate = $validated['production_date']
+            ?: ($prod->production_date ? \Carbon\Carbon::parse($prod->production_date)->toDateString() : null)
+            ?: now()->toDateString();
         $expDays = (int) ($prod->exp ?? 0);
         $expDate = $expDays > 0
             ? \Carbon\Carbon::parse($productionDate)->addDays($expDays)->toDateString()
