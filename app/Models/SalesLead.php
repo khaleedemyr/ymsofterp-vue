@@ -40,6 +40,7 @@ class SalesLead extends Model
         'Engagement',
         'Home Service',
         'Family Gathering',
+        'Take Away',
     ];
 
     public const STATUSES = [
