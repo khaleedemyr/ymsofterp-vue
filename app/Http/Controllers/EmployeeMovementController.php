@@ -1215,6 +1215,8 @@ class EmployeeMovementController extends Controller
             'gm_approver_id' => 'nullable|exists:users,id',
             'gm_hr_approver_id' => 'nullable|exists:users,id',
             'bod_approver_id' => 'nullable|exists:users,id',
+            'approvers' => 'nullable|array',
+            'approvers.*' => 'nullable|exists:users,id',
             'status' => 'nullable|in:draft,pending,approved,rejected,executed,error',
         ]);
         
@@ -1276,16 +1278,27 @@ class EmployeeMovementController extends Controller
 
         DB::beginTransaction();
         try {
-            $employeeMovement->update($validated);
+            // Approvers live in approval_flows table, not employee_movements
+            $approversProvided = array_key_exists('approvers', $validated);
+            $approvers = $approversProvided ? ($validated['approvers'] ?? []) : null;
+            unset($validated['approvers']);
 
-            // Update approval flows if approvers provided (new system)
-            // Only update if status is draft (can still edit approval flows)
-            if ($validated['status'] === 'draft' && !empty($validated['approvers']) && is_array($validated['approvers'])) {
-                // Delete existing approval flows
+            $previousStatus = $employeeMovement->status;
+            $employeeMovement->update($validated);
+            $employeeMovement->refresh();
+
+            $statusAfter = $employeeMovement->status ?: ($validated['status'] ?? $previousStatus);
+            $canEditApprovers = in_array($statusAfter, ['draft', 'pending', 'rejected'], true);
+
+            $approversUpdated = false;
+            if ($approversProvided && $canEditApprovers && is_array($approvers)) {
+                $validApprovers = array_values(array_filter($approvers, function ($id) {
+                    return $id !== null && $id !== '';
+                }));
+
                 $employeeMovement->approvalFlows()->delete();
-                
-                // Create new approval flows
-                foreach ($validated['approvers'] as $index => $approverId) {
+
+                foreach ($validApprovers as $index => $approverId) {
                     EmployeeMovementApprovalFlow::create([
                         'employee_movement_id' => $employeeMovement->id,
                         'approver_id' => $approverId,
@@ -1293,6 +1306,8 @@ class EmployeeMovementController extends Controller
                         'status' => 'PENDING',
                     ]);
                 }
+
+                $approversUpdated = true;
             }
 
             // Log activity
@@ -1306,8 +1321,8 @@ class EmployeeMovementController extends Controller
 
             DB::commit();
 
-            // Jika status berubah ke pending, kirim notifikasi berjenjang
-            if ($validated['status'] === 'pending') {
+            // Notify when newly pending, or when approvers changed while already pending
+            if (($statusAfter === 'pending' && $previousStatus !== 'pending') || ($approversUpdated && $statusAfter === 'pending')) {
                 $this->sendApprovalNotifications($employeeMovement);
             }
 
