@@ -19,6 +19,7 @@ use App\Exports\SalesPivotSpecialExport;
 use App\Exports\ReportSalesAllItemAllOutletExport;
 use App\Exports\ReportRekapDiskonPromoExport;
 use App\Exports\ReportRekapDiskonGlobalExport;
+use App\Exports\ReportRekapDiskonOrphanExport;
 use Maatwebsite\Excel\Facades\Excel;
 
 class ReportController extends Controller
@@ -318,80 +319,84 @@ class ReportController extends Controller
             ->where('o.manual_discount_amount', '>', 0)
             ->leftJoin('tbl_data_outlet as outlet', 'o.kode_outlet', '=', 'outlet.qr_code')
             ->select('o.kode_outlet', DB::raw('COALESCE(outlet.nama_outlet, o.kode_outlet) as nama_outlet'))
-            ->distinct()
+            ->distinct();
+        $outletsOrphan = DB::table('orders as o')
+            ->where('o.discount', '>', 0)
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('order_promos as op')
+                    ->whereColumn('op.order_id', 'o.id')
+                    ->where('op.status', 'active');
+            })
+            ->leftJoin('tbl_data_outlet as outlet', 'o.kode_outlet', '=', 'outlet.qr_code')
+            ->select('o.kode_outlet', DB::raw('COALESCE(outlet.nama_outlet, o.kode_outlet) as nama_outlet'))
+            ->distinct();
+        $outlets = $outletsGlobal
             ->union($outletsRaw)
+            ->union($outletsOrphan)
             ->orderBy('nama_outlet')
-            ->get();
-        $outlets = $outletsGlobal->unique('kode_outlet')->values()->map(function ($r) {
-            return ['value' => $r->kode_outlet, 'label' => $r->nama_outlet ?? $r->kode_outlet ?? '(kosong)'];
-        })->values()->all();
+            ->get()
+            ->unique('kode_outlet')
+            ->values()
+            ->map(function ($r) {
+                return ['value' => $r->kode_outlet, 'label' => $r->nama_outlet ?? $r->kode_outlet ?? '(kosong)'];
+            })->values()->all();
 
         // --- Tab 2: Diskon Bank & Lainnya (diskon global dari orders.manual_discount_amount) ---
-        $globalQuery = DB::table('orders as o')
-            ->leftJoin('tbl_data_outlet as outlet', 'o.kode_outlet', '=', 'outlet.qr_code')
-            ->whereNotNull('o.manual_discount_amount')
-            ->where('o.manual_discount_amount', '>', 0)
-            ->select(
-                'o.id',
-                'o.nomor',
-                'o.paid_number',
-                'o.created_at',
-                'o.kode_outlet',
-                DB::raw('COALESCE(outlet.nama_outlet, o.kode_outlet) as outlet_name'),
-                'o.grand_total',
-                'o.manual_discount_amount',
-                'o.manual_discount_reason'
-            );
-
-        if ($request->filled('date_from')) {
-            $globalQuery->whereDate('o.created_at', '>=', $request->date_from);
-        }
-        if ($request->filled('date_to')) {
-            $globalQuery->whereDate('o.created_at', '<=', $request->date_to);
-        }
-        if ($request->filled('kode_outlet')) {
-            $globalQuery->where('o.kode_outlet', $request->kode_outlet);
-        }
-        if ($request->filled('search')) {
-            $search = '%' . $request->search . '%';
-            $globalQuery->where(function ($q) use ($search) {
-                $q->where('o.nomor', 'like', $search)
-                    ->orWhere('o.paid_number', 'like', $search)
-                    ->orWhere('o.manual_discount_reason', 'like', $search);
-            });
-        }
-
+        $globalQuery = $this->buildRekapDiskonGlobalQuery($request);
         $globalQuery->orderBy('o.created_at', 'desc');
-        $totalGlobal = $globalQuery->count();
+        $totalGlobal = (clone $globalQuery)->count();
         $perPageGlobal = (int) $request->input('perPageGlobal', 25);
         $pageGlobal = (int) $request->input('pageGlobal', 1);
         $detailGlobal = (clone $globalQuery)->offset(($pageGlobal - 1) * $perPageGlobal)->limit($perPageGlobal)->get();
 
-        // Summary diskon global: total transaksi & total nominal (query terpisah dengan filter sama)
-        $summaryGlobalQuery = DB::table('orders as o')
-            ->whereNotNull('o.manual_discount_amount')
-            ->where('o.manual_discount_amount', '>', 0);
-        if ($request->filled('date_from')) {
-            $summaryGlobalQuery->whereDate('o.created_at', '>=', $request->date_from);
-        }
-        if ($request->filled('date_to')) {
-            $summaryGlobalQuery->whereDate('o.created_at', '<=', $request->date_to);
-        }
-        if ($request->filled('kode_outlet')) {
-            $summaryGlobalQuery->where('o.kode_outlet', $request->kode_outlet);
-        }
-        if ($request->filled('search')) {
-            $search = '%' . $request->search . '%';
-            $summaryGlobalQuery->where(function ($q) use ($search) {
-                $q->where('o.nomor', 'like', $search)
-                    ->orWhere('o.paid_number', 'like', $search)
-                    ->orWhere('o.manual_discount_reason', 'like', $search);
-            });
-        }
-        $summaryGlobalRow = $summaryGlobalQuery->selectRaw('COUNT(*) as total_transaksi, COALESCE(SUM(o.manual_discount_amount), 0) as total_nominal')->first();
+        $summaryGlobalRow = $this->buildRekapDiskonGlobalSummaryQuery($request)
+            ->selectRaw('COUNT(*) as total_transaksi, COALESCE(SUM(o.manual_discount_amount), 0) as total_nominal')
+            ->first();
         $summaryGlobal = [
             'total_transaksi' => (int) ($summaryGlobalRow->total_transaksi ?? 0),
             'total_nominal' => (float) ($summaryGlobalRow->total_nominal ?? 0),
+        ];
+
+        // --- Tab 3: Diskon tanpa jejak order_promos (yang membuat Sales Report > Rekap lama) ---
+        $orphanQuery = $this->buildRekapDiskonOrphanQuery($request);
+        $orphanQuery->orderBy('o.created_at', 'desc');
+        $totalOrphan = (clone $orphanQuery)->count();
+        $perPageOrphan = (int) $request->input('perPageOrphan', 25);
+        $pageOrphan = (int) $request->input('pageOrphan', 1);
+        $detailOrphan = (clone $orphanQuery)
+            ->offset(($pageOrphan - 1) * $perPageOrphan)
+            ->limit($perPageOrphan)
+            ->get()
+            ->map(function ($row) {
+                $row->source_label = $this->resolveOrphanDiscountSourceLabel($row);
+                return $row;
+            });
+
+        $summaryOrphanRow = $this->buildRekapDiskonOrphanSummaryQuery($request)
+            ->selectRaw('COUNT(*) as total_transaksi, COALESCE(SUM(o.discount), 0) as total_nominal')
+            ->first();
+        $summaryOrphan = [
+            'total_transaksi' => (int) ($summaryOrphanRow->total_transaksi ?? 0),
+            'total_nominal' => (float) ($summaryOrphanRow->total_nominal ?? 0),
+        ];
+
+        // Total lengkap = formula Sales Report (discount + manual, max jika keduanya ada)
+        $summaryCompleteRow = $this->buildRekapDiskonCompleteSummaryQuery($request)
+            ->selectRaw("COUNT(*) as total_transaksi, COALESCE(SUM(
+                CASE
+                    WHEN COALESCE(o.discount,0) > 0 AND COALESCE(o.manual_discount_amount,0) > 0
+                        THEN GREATEST(o.discount, o.manual_discount_amount)
+                    ELSE COALESCE(o.discount,0) + COALESCE(o.manual_discount_amount,0)
+                END
+            ), 0) as total_nominal")
+            ->first();
+        $summaryComplete = [
+            'total_transaksi' => (int) ($summaryCompleteRow->total_transaksi ?? 0),
+            'total_nominal' => (float) ($summaryCompleteRow->total_nominal ?? 0),
+            'promo_nominal' => (float) collect($summary)->sum('total_discount'),
+            'manual_nominal' => (float) ($summaryGlobal['total_nominal'] ?? 0),
+            'orphan_nominal' => (float) ($summaryOrphan['total_nominal'] ?? 0),
         ];
 
         return Inertia::render('Report/ReportRekapDiskon', [
@@ -399,6 +404,9 @@ class ReportController extends Controller
             'summary' => $summary,
             'detailGlobal' => $detailGlobal,
             'summaryGlobal' => $summaryGlobal,
+            'detailOrphan' => $detailOrphan,
+            'summaryOrphan' => $summaryOrphan,
+            'summaryComplete' => $summaryComplete,
             'outlets' => $outlets,
             'filters' => [
                 'date_from' => $request->date_from,
@@ -409,13 +417,18 @@ class ReportController extends Controller
                 'page' => $page,
                 'perPageGlobal' => $perPageGlobal,
                 'pageGlobal' => $pageGlobal,
+                'perPageOrphan' => $perPageOrphan,
+                'pageOrphan' => $pageOrphan,
             ],
             'total' => $total,
             'totalGlobal' => $totalGlobal,
+            'totalOrphan' => $totalOrphan,
             'perPage' => $perPage,
             'page' => $page,
             'perPageGlobal' => $perPageGlobal,
             'pageGlobal' => $pageGlobal,
+            'perPageOrphan' => $perPageOrphan,
+            'pageOrphan' => $pageOrphan,
         ]);
     }
 
@@ -601,6 +614,57 @@ class ReportController extends Controller
      */
     public function exportRekapDiskonGlobal(Request $request)
     {
+        $globalQuery = $this->buildRekapDiskonGlobalQuery($request)->orderBy('o.created_at', 'desc');
+        $detailGlobal = $globalQuery->get();
+
+        $summaryGlobalRow = $this->buildRekapDiskonGlobalSummaryQuery($request)
+            ->selectRaw('COUNT(*) as total_transaksi, COALESCE(SUM(o.manual_discount_amount), 0) as total_nominal')
+            ->first();
+        $summaryGlobal = [
+            'total_transaksi' => (int) ($summaryGlobalRow->total_transaksi ?? 0),
+            'total_nominal' => (float) ($summaryGlobalRow->total_nominal ?? 0),
+        ];
+
+        $export = new ReportRekapDiskonGlobalExport(
+            $detailGlobal,
+            $summaryGlobal,
+            $request->input('date_from', ''),
+            $request->input('date_to', ''),
+            $request->input('search', '')
+        );
+        return $export->toResponse($request);
+    }
+
+    public function exportRekapDiskonOrphan(Request $request)
+    {
+        $detailOrphan = $this->buildRekapDiskonOrphanQuery($request)
+            ->orderBy('o.created_at', 'desc')
+            ->get()
+            ->map(function ($row) {
+                $row->source_label = $this->resolveOrphanDiscountSourceLabel($row);
+                return $row;
+            });
+
+        $summaryOrphanRow = $this->buildRekapDiskonOrphanSummaryQuery($request)
+            ->selectRaw('COUNT(*) as total_transaksi, COALESCE(SUM(o.discount), 0) as total_nominal')
+            ->first();
+        $summaryOrphan = [
+            'total_transaksi' => (int) ($summaryOrphanRow->total_transaksi ?? 0),
+            'total_nominal' => (float) ($summaryOrphanRow->total_nominal ?? 0),
+        ];
+
+        $export = new ReportRekapDiskonOrphanExport(
+            $detailOrphan,
+            $summaryOrphan,
+            $request->input('date_from', ''),
+            $request->input('date_to', ''),
+            $request->input('search', '')
+        );
+        return $export->toResponse($request);
+    }
+
+    private function buildRekapDiskonGlobalQuery(Request $request)
+    {
         $globalQuery = DB::table('orders as o')
             ->leftJoin('tbl_data_outlet as outlet', 'o.kode_outlet', '=', 'outlet.qr_code')
             ->whereNotNull('o.manual_discount_amount')
@@ -616,60 +680,142 @@ class ReportController extends Controller
                 'o.manual_discount_amount',
                 'o.manual_discount_reason'
             );
-        if ($request->filled('date_from')) {
-            $globalQuery->whereDate('o.created_at', '>=', $request->date_from);
-        }
-        if ($request->filled('date_to')) {
-            $globalQuery->whereDate('o.created_at', '<=', $request->date_to);
-        }
-        if ($request->filled('kode_outlet')) {
-            $globalQuery->where('o.kode_outlet', $request->kode_outlet);
-        }
-        if ($request->filled('search')) {
-            $search = '%' . $request->search . '%';
-            $globalQuery->where(function ($q) use ($search) {
-                $q->where('o.nomor', 'like', $search)
-                    ->orWhere('o.paid_number', 'like', $search)
-                    ->orWhere('o.manual_discount_reason', 'like', $search);
-            });
-        }
-        $globalQuery->orderBy('o.created_at', 'desc');
-        $detailGlobal = $globalQuery->get();
+        $this->applyRekapDiskonCommonFilters($globalQuery, $request, true);
 
-        $summaryGlobalQuery = DB::table('orders as o')
+        return $globalQuery;
+    }
+
+    private function buildRekapDiskonGlobalSummaryQuery(Request $request)
+    {
+        $query = DB::table('orders as o')
             ->whereNotNull('o.manual_discount_amount')
             ->where('o.manual_discount_amount', '>', 0);
+        $this->applyRekapDiskonCommonFilters($query, $request, true);
+
+        return $query;
+    }
+
+    private function buildRekapDiskonOrphanQuery(Request $request)
+    {
+        $query = DB::table('orders as o')
+            ->leftJoin('tbl_data_outlet as outlet', 'o.kode_outlet', '=', 'outlet.qr_code')
+            ->where('o.discount', '>', 0)
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('order_promos as op')
+                    ->whereColumn('op.order_id', 'o.id')
+                    ->where('op.status', 'active');
+            })
+            ->select(
+                'o.id',
+                'o.nomor',
+                'o.paid_number',
+                'o.created_at',
+                'o.kode_outlet',
+                DB::raw('COALESCE(outlet.nama_outlet, o.kode_outlet) as outlet_name'),
+                'o.grand_total',
+                'o.discount',
+                'o.manual_discount_amount',
+                'o.manual_discount_reason',
+                'o.voucher_info',
+                'o.promo_discount_info',
+                'o.promo_ids'
+            );
+        $this->applyRekapDiskonCommonFilters($query, $request, false, true);
+
+        return $query;
+    }
+
+    private function buildRekapDiskonOrphanSummaryQuery(Request $request)
+    {
+        $query = DB::table('orders as o')
+            ->where('o.discount', '>', 0)
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('order_promos as op')
+                    ->whereColumn('op.order_id', 'o.id')
+                    ->where('op.status', 'active');
+            });
+        $this->applyRekapDiskonCommonFilters($query, $request, false, true);
+
+        return $query;
+    }
+
+    private function buildRekapDiskonCompleteSummaryQuery(Request $request)
+    {
+        $query = DB::table('orders as o')
+            ->where(function ($q) {
+                $q->where('o.discount', '>', 0)
+                    ->orWhere('o.manual_discount_amount', '>', 0);
+            });
+        $this->applyRekapDiskonCommonFilters($query, $request, false);
+
+        return $query;
+    }
+
+    private function applyRekapDiskonCommonFilters($query, Request $request, bool $includeManualReasonSearch = false, bool $includeOrphanSearch = false): void
+    {
         if ($request->filled('date_from')) {
-            $summaryGlobalQuery->whereDate('o.created_at', '>=', $request->date_from);
+            $query->whereDate('o.created_at', '>=', $request->date_from);
         }
         if ($request->filled('date_to')) {
-            $summaryGlobalQuery->whereDate('o.created_at', '<=', $request->date_to);
+            $query->whereDate('o.created_at', '<=', $request->date_to);
         }
         if ($request->filled('kode_outlet')) {
-            $summaryGlobalQuery->where('o.kode_outlet', $request->kode_outlet);
+            $query->where('o.kode_outlet', $request->kode_outlet);
         }
         if ($request->filled('search')) {
             $search = '%' . $request->search . '%';
-            $summaryGlobalQuery->where(function ($q) use ($search) {
+            $query->where(function ($q) use ($search, $includeManualReasonSearch, $includeOrphanSearch) {
                 $q->where('o.nomor', 'like', $search)
-                    ->orWhere('o.paid_number', 'like', $search)
-                    ->orWhere('o.manual_discount_reason', 'like', $search);
+                    ->orWhere('o.paid_number', 'like', $search);
+                if ($includeManualReasonSearch) {
+                    $q->orWhere('o.manual_discount_reason', 'like', $search);
+                }
+                if ($includeOrphanSearch) {
+                    $q->orWhere('o.manual_discount_reason', 'like', $search)
+                        ->orWhere('o.voucher_info', 'like', $search)
+                        ->orWhere('o.promo_discount_info', 'like', $search);
+                }
             });
         }
-        $summaryGlobalRow = $summaryGlobalQuery->selectRaw('COUNT(*) as total_transaksi, COALESCE(SUM(o.manual_discount_amount), 0) as total_nominal')->first();
-        $summaryGlobal = [
-            'total_transaksi' => (int) ($summaryGlobalRow->total_transaksi ?? 0),
-            'total_nominal' => (float) ($summaryGlobalRow->total_nominal ?? 0),
-        ];
+    }
 
-        $export = new ReportRekapDiskonGlobalExport(
-            $detailGlobal,
-            $summaryGlobal,
-            $request->input('date_from', ''),
-            $request->input('date_to', ''),
-            $request->input('search', '')
-        );
-        return $export->toResponse($request);
+    private function resolveOrphanDiscountSourceLabel(object $row): string
+    {
+        $voucherRaw = $row->voucher_info ?? null;
+        $promoRaw = $row->promo_discount_info ?? null;
+
+        $voucher = is_string($voucherRaw) ? (json_decode($voucherRaw, true) ?: null) : (is_array($voucherRaw) ? $voucherRaw : null);
+        $promoInfo = is_string($promoRaw) ? (json_decode($promoRaw, true) ?: null) : (is_array($promoRaw) ? $promoRaw : null);
+
+        $parts = [];
+        if (is_array($voucher) && !empty($voucher)) {
+            $voucherName = $voucher['voucher_name'] ?? $voucher['name'] ?? null;
+            $parts[] = $voucherName ? 'Voucher: '.$voucherName : 'Voucher';
+        }
+        if (is_array($promoInfo)) {
+            $promos = $promoInfo['promos'] ?? null;
+            if (is_array($promos) && count($promos) > 0) {
+                $names = [];
+                foreach ($promos as $p) {
+                    $name = $p['promo_name'] ?? $p['name'] ?? null;
+                    if ($name) {
+                        $names[] = $name;
+                    }
+                }
+                $parts[] = $names
+                    ? 'Promo (tanpa order_promos): '.implode(', ', array_unique($names))
+                    : 'Promo (tanpa order_promos)';
+            } elseif (!empty($promoInfo)) {
+                $parts[] = 'Promo (tanpa order_promos)';
+            }
+        }
+        if (!empty($row->manual_discount_reason)) {
+            $parts[] = 'Reason: '.$row->manual_discount_reason;
+        }
+
+        return $parts ? implode(' | ', $parts) : 'Diskon order tanpa jejak order_promos aktif';
     }
 
     public function reportSalesAllItemAllOutlet(Request $request)

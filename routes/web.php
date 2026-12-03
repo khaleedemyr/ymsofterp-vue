@@ -2041,6 +2041,7 @@ Route::get('/report-rekap-fj/export', [\App\Http\Controllers\Report\SalesReportC
     Route::get('/api/report-rekap-diskon/order/{order_id}', [ReportController::class, 'getOrderDetailRekapDiskon'])->name('report.rekap-diskon.order-detail');
     Route::get('/report-rekap-diskon/export-promo', [ReportController::class, 'exportRekapDiskonPromo'])->name('report.rekap-diskon.export-promo');
     Route::get('/report-rekap-diskon/export-global', [ReportController::class, 'exportRekapDiskonGlobal'])->name('report.rekap-diskon.export-global');
+    Route::get('/report-rekap-diskon/export-orphan', [ReportController::class, 'exportRekapDiskonOrphan'])->name('report.rekap-diskon.export-orphan');
     Route::get('/report-bank-transaction', [\App\Http\Controllers\Report\BankTransactionReportController::class, 'index'])->name('report.bank-transaction');
     Route::get('/report-bank-transaction/export', [\App\Http\Controllers\Report\BankTransactionReportController::class, 'export'])->name('report.bank-transaction.export');
     Route::get('/report-good-receive-outlet', [\App\Http\Controllers\Report\WarehouseReportController::class, 'reportGoodReceiveOutlet'])->name('report.good-receive-outlet');
