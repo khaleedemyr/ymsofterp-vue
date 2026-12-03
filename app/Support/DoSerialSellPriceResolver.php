@@ -55,8 +55,12 @@ final class DoSerialSellPriceResolver
         }
 
         $factor = 1 + (max(0.0, $markupPct) / 100);
+        $serialSell = FloorOrderItemPriceResolver::roundUpToHundred($avgCostMedium * $factor);
 
-        return FloorOrderItemPriceResolver::roundUpToHundred($avgCostMedium * $factor);
+        // Jika MAC serial tercemar (jauh di atas FGR terakhir + markup), jangan kunci harga meledak.
+        $anchor = FoodGrLastPurchaseForItem::suggestedSellingPrice($itemId, $markupPct);
+
+        return AutoSellPriceSanity::sanitize($serialSell, $anchor);
     }
 
     /**

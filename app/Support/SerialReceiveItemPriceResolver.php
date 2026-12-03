@@ -56,13 +56,34 @@ final class SerialReceiveItemPriceResolver
         }
 
         if ($serial && self::isWarehouseSaleSerial($serial) && (float) ($serial->cost_small ?? 0) > 0) {
-            return self::finalizeAutoResult(
+            $fromSerial = self::finalizeAutoResult(
                 (float) $serial->cost_small,
                 $item,
                 $serial,
                 'serial_warehouse_sale',
                 'Harga jual gudang (serial)',
             );
+            $fallbackCs = self::costSmallFromCentralFoodGrMarkup($itemId, $item);
+            if ($fallbackCs > 0) {
+                $unitId = (int) ($serial->unit_id ?? $item->small_unit_id ?? 0);
+                $serialUnit = $unitId > 0
+                    ? ItemUnitCost::priceForUnit($fromSerial[0], $item, $unitId)
+                    : $fromSerial[0];
+                $anchorUnit = $unitId > 0
+                    ? ItemUnitCost::priceForUnit($fallbackCs, $item, $unitId)
+                    : $fallbackCs;
+                if (AutoSellPriceSanity::isInflated((float) $serialUnit, (float) $anchorUnit)) {
+                    return self::finalizeAutoResult(
+                        $fallbackCs,
+                        $item,
+                        $serial,
+                        'auto_fgr_12pct',
+                        'FGR Pusat +12% (override serial gudang anomali)',
+                    );
+                }
+            }
+
+            return $fromSerial;
         }
 
         if ($serial && self::isGoodReceiveSerial($serial) && (float) ($serial->cost_small ?? 0) > 0) {

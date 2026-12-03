@@ -1719,24 +1719,31 @@ class DeliveryOrderController extends Controller
         $hasStoredUnitPrice = \Illuminate\Support\Facades\Schema::hasColumn('delivery_order_items', 'unit_price');
 
         $items = $items->map(function ($item) use ($foPricesByItem, $regionId, $outletId, $hasStoredUnitPrice) {
+            $foUnitPrice = 0.0;
+            $rows = $foPricesByItem->get($item->item_id);
+            if ($rows && $rows->isNotEmpty()) {
+                $unitName = trim((string) ($item->unit ?? ''));
+                $matched = $unitName !== ''
+                    ? $rows->first(function ($row) use ($unitName) {
+                        return strcasecmp(trim((string) ($row->unit ?? '')), $unitName) === 0;
+                    })
+                    : null;
+                $foUnitPrice = (float) (($matched ?? $rows->first())->price ?? 0);
+            }
+
             $stored = $hasStoredUnitPrice && isset($item->unit_price) && $item->unit_price !== null
                 ? (float) $item->unit_price
                 : null;
 
-            if ($stored !== null && $stored > 0) {
+            // Snapshot tercemar (MAC meledak) diabaikan jika jauh di atas harga FO.
+            $trustStored = $stored !== null
+                && $stored > 0
+                && ! \App\Support\AutoSellPriceSanity::isInflated($stored, $foUnitPrice > 0 ? $foUnitPrice : null);
+
+            if ($trustStored) {
                 $unitPrice = $stored;
             } else {
-                $unitPrice = 0.0;
-                $rows = $foPricesByItem->get($item->item_id);
-                if ($rows && $rows->isNotEmpty()) {
-                    $unitName = trim((string) ($item->unit ?? ''));
-                    $matched = $unitName !== ''
-                        ? $rows->first(function ($row) use ($unitName) {
-                            return strcasecmp(trim((string) ($row->unit ?? '')), $unitName) === 0;
-                        })
-                        : null;
-                    $unitPrice = (float) (($matched ?? $rows->first())->price ?? 0);
-                }
+                $unitPrice = $foUnitPrice;
 
                 $serialPrice = \App\Support\DoSerialSellPriceResolver::resolveFromDoItem(
                     $item,
@@ -1744,18 +1751,24 @@ class DeliveryOrderController extends Controller
                     $outletId
                 );
                 if ($serialPrice !== null && $serialPrice > 0) {
-                    $unitPrice = $serialPrice;
+                    $unitPrice = \App\Support\AutoSellPriceSanity::sanitize(
+                        $serialPrice,
+                        $foUnitPrice > 0 ? $foUnitPrice : null
+                    );
                 }
 
-                // Lazy snapshot: kunci harga bill pada print pertama setelah migrasi
+                // Lazy snapshot: kunci harga bill pada print pertama / perbaikan snapshot anomali
                 if ($hasStoredUnitPrice && $unitPrice > 0 && ! empty($item->id)) {
-                    DB::table('delivery_order_items')
-                        ->where('id', $item->id)
-                        ->whereNull('unit_price')
-                        ->update([
-                            'unit_price' => round($unitPrice, 4),
-                            'updated_at' => now(),
-                        ]);
+                    $shouldWrite = $stored === null
+                        || \App\Support\AutoSellPriceSanity::isInflated($stored, $foUnitPrice > 0 ? $foUnitPrice : null);
+                    if ($shouldWrite) {
+                        DB::table('delivery_order_items')
+                            ->where('id', $item->id)
+                            ->update([
+                                'unit_price' => round($unitPrice, 4),
+                                'updated_at' => now(),
+                            ]);
+                    }
                 }
             }
 
