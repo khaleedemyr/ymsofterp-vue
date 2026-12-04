@@ -28,6 +28,22 @@
             Total Revenue = {{ formatCurrency(totalRevenue) }}
           </div>
         </div>
+        <div class="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
+          <div class="font-semibold text-slate-700 mb-2">Bandingkan dengan Grand Total (tabel Sales)</div>
+          <div class="flex justify-between gap-3"><span class="text-slate-600">Grand Total order hari ini</span><span class="font-semibold tabular-nums">{{ formatCurrency(ordersGrandTotal) }}</span></div>
+          <div class="flex justify-between gap-3"><span class="text-slate-600">Total Sales modal (sisa bayar)</span><span class="font-semibold tabular-nums">{{ formatCurrency(totalSales) }}</span></div>
+          <div class="flex justify-between gap-3"><span class="text-slate-600">Selisih Sales vs Grand Total</span><span class="font-semibold tabular-nums">{{ formatCurrency(salesVsGrandDiff) }}</span></div>
+          <div v-if="dpUsedInTodaySales > 0" class="text-xs text-indigo-700 mt-1">= DP dipakai hari ini {{ formatCurrency(dpUsedInTodaySales) }}</div>
+          <div class="border-t border-slate-200 my-2"></div>
+          <div class="flex justify-between gap-3"><span class="text-slate-600">Total Revenue modal</span><span class="font-semibold tabular-nums">{{ formatCurrency(totalRevenue) }}</span></div>
+          <div class="flex justify-between gap-3"><span class="text-slate-600">Selisih Revenue vs Grand Total</span><span class="font-semibold tabular-nums" :class="revenueMatchesGrandTotal ? 'text-emerald-700' : 'text-amber-700'">{{ formatCurrency(revenueVsGrandDiff) }}</span></div>
+          <div v-if="revenueMatchesGrandTotal" class="mt-1 text-xs font-medium text-emerald-700">
+            Cocok: Total Revenue = Grand Total.
+          </div>
+          <div v-else class="mt-1 text-xs text-amber-700">
+            Beda karena DP lintas hari (DP sudah dihitung di hari penerimaan / belum diterima hari ini).
+          </div>
+        </div>
       </div>
       <div>
         <div class="font-bold text-green-700 mb-2">Breakdown by Payment Method</div>
@@ -392,6 +408,12 @@ const dpReceivedTodayFromSchedule = computed(() =>
 );
 const dpAddedToRevenue = computed(() => dpReceivedTodayFromSchedule.value + dpFutureTotal.value);
 const totalRevenue = computed(() => totalSales.value + dpAddedToRevenue.value);
+const ordersGrandTotal = computed(() =>
+  (props.orders || []).reduce((sum, o) => sum + (Number(o.grand_total) || 0), 0)
+);
+const salesVsGrandDiff = computed(() => ordersGrandTotal.value - totalSales.value);
+const revenueVsGrandDiff = computed(() => totalRevenue.value - ordersGrandTotal.value);
+const revenueMatchesGrandTotal = computed(() => Math.abs(revenueVsGrandDiff.value) < 1);
 const totalCash = computed(() => {
   const entries = Object.entries(paymentBreakdown.value);
   const found = entries.find(([k]) => k && k.toUpperCase() === 'CASH');
@@ -819,14 +841,17 @@ async function exportToExcel() {
   rowNum += 1;
 
   const summaryData = [
+    ['Grand Total order hari ini (tabel Sales)', formatNumberForExcel(ordersGrandTotal.value)],
     ['Total Sales (sisa bayar, DP tidak dihitung ulang)', formatNumberForExcel(totalSales.value)],
+    ['Selisih Sales vs Grand Total', formatNumberForExcel(salesVsGrandDiff.value)],
     ...(dpUsedInTodaySales.value > 0
-      ? [['DP dipakai di transaksi hari ini (sudah dihitung di hari penerimaan)', formatNumberForExcel(dpUsedInTodaySales.value)]]
+      ? [['DP dipakai di transaksi hari ini', formatNumberForExcel(dpUsedInTodaySales.value)]]
       : []),
     ...(dpAddedToRevenue.value > 0
       ? [['DP diterima hari ini (penyesuaian Revenue)', formatNumberForExcel(dpAddedToRevenue.value)]]
       : []),
     ['Total Revenue', formatNumberForExcel(totalRevenue.value)],
+    ['Selisih Revenue vs Grand Total', formatNumberForExcel(revenueVsGrandDiff.value)],
     ['Total Cash', formatNumberForExcel(totalCash.value)],
     ['Total Pengeluaran', formatNumberForExcel(totalExpenses.value)],
     ['Nilai Setor Cash', formatNumberForExcel(nilaiSetorCash.value)]
