@@ -1266,6 +1266,8 @@ class ReservationController extends Controller
                 'reservation_date' => $r->reservation_date?->format('Y-m-d'),
                 'dp' => (float) $r->dp,
                 'payment_type_name' => $name,
+                // Tanggal uang DP masuk (proxy: created_at). Dipakai Revenue cash-basis.
+                'dp_received_at' => $r->created_at?->format('Y-m-d'),
             ];
         }
 
@@ -1297,6 +1299,7 @@ class ReservationController extends Controller
                 'reservation_date' => $r->reservation_date?->format('Y-m-d'),
                 'dp' => (float) $r->dp,
                 'payment_type_name' => $name,
+                'dp_received_at' => $r->created_at?->format('Y-m-d'),
             ];
         }
 

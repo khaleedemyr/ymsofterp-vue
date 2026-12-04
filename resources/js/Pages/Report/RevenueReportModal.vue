@@ -17,13 +17,16 @@
       <div class="mb-6">
         <div class="font-bold text-blue-700 mb-2">Total Sales</div>
         <div class="text-3xl font-extrabold text-blue-800 mb-2">{{ formatCurrency(totalSales) }}</div>
-        <div v-if="totalDp > 0" class="text-sm text-amber-700 mt-1">
-          <template v-if="dpAddedToRevenue > 0">
-            + DP Belum Masuk Sales {{ formatCurrency(dpAddedToRevenue) }} = <span class="font-bold text-slate-800">{{ formatCurrency(totalRevenue) }}</span> (Total Revenue)
-          </template>
-          <template v-else>
-            DP reservasi sudah terhitung di Total Sales.
-          </template>
+        <div v-if="dpAddedToRevenue > 0 || dpUsedInTodaySales > 0" class="text-sm text-amber-700 mt-1 space-y-0.5">
+          <div v-if="dpUsedInTodaySales > 0" class="text-indigo-700">
+            Total Sales = sisa bayar (DP dipakai hari ini {{ formatCurrency(dpUsedInTodaySales) }} tidak dihitung ulang).
+          </div>
+          <div v-if="dpAddedToRevenue > 0">
+            + DP diterima hari ini {{ formatCurrency(dpAddedToRevenue) }} = <span class="font-bold text-slate-800">{{ formatCurrency(totalRevenue) }}</span> (Total Revenue)
+          </div>
+          <div v-else class="font-semibold text-slate-800">
+            Total Revenue = {{ formatCurrency(totalRevenue) }}
+          </div>
         </div>
       </div>
       <div>
@@ -94,7 +97,15 @@
                 </thead>
                 <tbody>
                   <tr v-for="(row, idx) in dpReservationsList" :key="'dpr-' + idx" class="bg-white border-b last:border-b-0">
-                    <td class="px-3 py-2">{{ row.name || '-' }}</td>
+                    <td class="px-3 py-2">
+                      {{ row.name || '-' }}
+                      <div v-if="row.dp_received_at && !isSameReportDate(row.dp_received_at)" class="text-[11px] text-amber-600">
+                        DP masuk {{ formatDateIndo(row.dp_received_at) }} (sudah dihitung hari itu)
+                      </div>
+                      <div v-else-if="row.dp_received_at && isSameReportDate(row.dp_received_at)" class="text-[11px] text-emerald-700">
+                        DP masuk hari ini → ikut Total Revenue
+                      </div>
+                    </td>
                     <td class="px-3 py-2">{{ row.reservation_date ? formatDateIndo(row.reservation_date) : '-' }}</td>
                     <td class="px-3 py-2 text-right">{{ formatCurrency(row.dp) }}</td>
                     <td class="px-3 py-2">{{ row.payment_type_name || '-' }}</td>
@@ -300,9 +311,6 @@ const props = defineProps({
   outlets: Array,
   outletFilter: { type: String, default: '' }
 });
-const totalSales = computed(() => {
-  return (props.orders || []).reduce((sum, o) => sum + (Number(o.grand_total) || 0), 0);
-});
 const dpSummary = ref({
   total_dp: 0,
   breakdown: [],
@@ -313,6 +321,23 @@ const dpSummary = ref({
   orders_using_dp: []
 });
 const loadingDp = ref(false);
+
+function toDateOnly(val) {
+  if (!val) return '';
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function isSameReportDate(val) {
+  return toDateOnly(val) === toDateOnly(props.tanggal);
+}
+
 const totalDp = computed(() => (Number(dpSummary.value.total_dp) || 0) + (Number(dpSummary.value.dp_future_total) || 0));
 const dpBreakdown = computed(() => dpSummary.value.breakdown || []);
 const dpReservationsList = computed(() => dpSummary.value.dp_reservations || []);
@@ -335,13 +360,37 @@ const ordersUsingDp = computed(() => {
     return true;
   });
 });
+const dpUsedByPaidNumber = computed(() => {
+  const map = new Map();
+  for (const row of ordersUsingDp.value) {
+    const pn = row?.paid_number ? String(row.paid_number) : '';
+    if (!pn) continue;
+    map.set(pn, (map.get(pn) || 0) + (Number(row?.dp_amount) || 0));
+  }
+  return map;
+});
+// Cash-basis: Total Sales = grand_total dikurangi DP yang dipakai di transaksi hari ini (hindari dobel lintas hari).
+const totalSales = computed(() => {
+  const dpMap = dpUsedByPaidNumber.value;
+  return (props.orders || []).reduce((sum, o) => {
+    let gt = Number(o.grand_total) || 0;
+    const pn = o?.paid_number ? String(o.paid_number) : '';
+    if (pn && dpMap.has(pn)) {
+      gt = Math.max(0, gt - (dpMap.get(pn) || 0));
+    }
+    return sum + gt;
+  }, 0);
+});
 const dpUsedInTodaySales = computed(() => {
   return ordersUsingDp.value.reduce((sum, row) => sum + (Number(row?.dp_amount) || 0), 0);
 });
-const dpAddedToRevenue = computed(() => {
-  const additionalDp = totalDp.value - dpUsedInTodaySales.value;
-  return additionalDp > 0 ? additionalDp : 0;
-});
+// Hanya DP yang uangnya masuk hari report: jadwal hari ini + diterima hari ini, dengan dp_received_at = hari ini.
+const dpReceivedTodayFromSchedule = computed(() =>
+  dpReservationsList.value
+    .filter((r) => isSameReportDate(r.dp_received_at))
+    .reduce((sum, r) => sum + (Number(r.dp) || 0), 0)
+);
+const dpAddedToRevenue = computed(() => dpReceivedTodayFromSchedule.value + dpFutureTotal.value);
 const totalRevenue = computed(() => totalSales.value + dpAddedToRevenue.value);
 const totalCash = computed(() => {
   const entries = Object.entries(paymentBreakdown.value);
@@ -770,13 +819,12 @@ async function exportToExcel() {
   rowNum += 1;
 
   const summaryData = [
-    ['Total Sales', formatNumberForExcel(totalSales.value)],
-    ...(totalDp.value > 0
-      ? [
-          ['DP Reservasi', formatNumberForExcel(totalDp.value)],
-          ['DP Sudah Masuk Sales Hari Ini', formatNumberForExcel(dpUsedInTodaySales.value)],
-          ['DP Belum Masuk Sales (Penyesuaian Revenue)', formatNumberForExcel(dpAddedToRevenue.value)],
-        ]
+    ['Total Sales (sisa bayar, DP tidak dihitung ulang)', formatNumberForExcel(totalSales.value)],
+    ...(dpUsedInTodaySales.value > 0
+      ? [['DP dipakai di transaksi hari ini (sudah dihitung di hari penerimaan)', formatNumberForExcel(dpUsedInTodaySales.value)]]
+      : []),
+    ...(dpAddedToRevenue.value > 0
+      ? [['DP diterima hari ini (penyesuaian Revenue)', formatNumberForExcel(dpAddedToRevenue.value)]]
       : []),
     ['Total Revenue', formatNumberForExcel(totalRevenue.value)],
     ['Total Cash', formatNumberForExcel(totalCash.value)],
