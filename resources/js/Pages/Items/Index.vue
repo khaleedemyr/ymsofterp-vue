@@ -353,11 +353,16 @@
             <i class="fa-solid fa-eye text-blue-500"></i> 
             Preview Import {{ getImportTypeLabel() }}
           </h2>
-          <div v-if="importType === 'price-update'" class="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+          <div v-if="importType === 'price-update'" class="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg space-y-1">
             <p class="text-sm text-blue-700">
               <i class="fa-solid fa-info-circle mr-1"></i>
               <strong>Instruksi:</strong> Hanya item dengan kolom "New Price" yang diisi akan diupdate. 
               Item dengan kolom "New Price" kosong akan dilewati (tidak diupdate).
+            </p>
+            <p class="text-sm text-blue-700">
+              <i class="fa-solid fa-store mr-1"></i>
+              Jika harga <strong>region/outlet</strong> baru di-set, sistem otomatis menambah
+              <strong>availability</strong> matching (kalau belum ada) supaya item bisa muncul di POS.
             </p>
           </div>
           <button @click="closeImportPreview" class="absolute top-4 right-4 text-gray-400 hover:text-red-500">

@@ -4,6 +4,7 @@ namespace App\Imports;
 
 use App\Models\Item;
 use App\Models\ItemPrice;
+use App\Models\ItemAvailability;
 use App\Models\ActivityLog;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\ToCollection;
@@ -18,6 +19,7 @@ class PriceUpdateImport implements ToCollection, WithHeadingRow, WithValidation
     protected $successCount = 0;
     protected $errorCount = 0;
     protected $updatedItems = [];
+    protected $availabilityAddedCount = 0;
     
     private function getRowValue($row, $key, $default = null)
     {
@@ -489,6 +491,14 @@ class PriceUpdateImport implements ToCollection, WithHeadingRow, WithValidation
                     // Update atau create price
                     $updateResult = $this->updateItemPrice($item, $newPrice, $priceType, $regionOutlet);
 
+                    // Pastikan availability ikut (kalau harga region/outlet baru, item tetap muncul di POS)
+                    $availabilityNote = $this->ensureAvailabilityForPrice(
+                        $item,
+                        $updateResult->availability_price_type,
+                        $updateResult->region_id,
+                        $updateResult->outlet_id
+                    );
+
                     // Log perubahan
                     $this->logPriceChange($item, $currentPrice, $newPrice, $priceType, $regionOutlet);
 
@@ -500,15 +510,22 @@ class PriceUpdateImport implements ToCollection, WithHeadingRow, WithValidation
                         'old_price' => $currentPrice,
                         'new_price' => $newPrice,
                         'update_result_id' => $updateResult->id,
-                        'was_created' => $updateResult->wasRecentlyCreated
+                        'was_created' => $updateResult->wasRecentlyCreated,
+                        'availability' => $availabilityNote,
                     ]);
 
                     $this->successCount++;
+                    $msg = 'Successfully updated';
+                    if ($availabilityNote === 'added') {
+                        $msg .= ' + availability ditambahkan';
+                    } elseif ($availabilityNote === 'exists') {
+                        $msg .= ' (availability sudah ada)';
+                    }
                     $this->updatedItems[] = [
                         'row' => $index + 2,
                         'name' => $this->getRowValue($row, 'item_name'),
                         'status' => 'success',
-                        'message' => 'Successfully updated',
+                        'message' => $msg,
                     ];
 
                 } catch (\Exception $e) {
@@ -758,6 +775,60 @@ class PriceUpdateImport implements ToCollection, WithHeadingRow, WithValidation
         return $result;
     }
 
+    /**
+     * Saat harga region/outlet di-set, pastikan item_availabilities matching ikut ada.
+     * Tanpa ini, harga bisa tersimpan tapi item tetap tidak muncul di POS outlet/region tersebut.
+     *
+     * @return string 'added'|'exists'|'skipped'
+     */
+    private function ensureAvailabilityForPrice($item, string $availabilityPriceType, $regionId, $outletId): string
+    {
+        $type = strtolower(trim($availabilityPriceType));
+
+        if ($type === 'region' && $regionId) {
+            $exists = ItemAvailability::where('item_id', $item->id)
+                ->where('availability_type', 'region')
+                ->where('region_id', $regionId)
+                ->exists();
+
+            if ($exists) {
+                return 'exists';
+            }
+
+            ItemAvailability::create([
+                'item_id' => $item->id,
+                'availability_type' => 'region',
+                'region_id' => $regionId,
+                'outlet_id' => null,
+            ]);
+            $this->availabilityAddedCount++;
+            return 'added';
+        }
+
+        if ($type === 'outlet' && $outletId) {
+            $exists = ItemAvailability::where('item_id', $item->id)
+                ->where('availability_type', 'outlet')
+                ->where('outlet_id', $outletId)
+                ->exists();
+
+            if ($exists) {
+                return 'exists';
+            }
+
+            ItemAvailability::create([
+                'item_id' => $item->id,
+                'availability_type' => 'outlet',
+                'region_id' => null,
+                'outlet_id' => $outletId,
+            ]);
+            $this->availabilityAddedCount++;
+            return 'added';
+        }
+
+        // type 'all' — jangan auto-create availability all (terlalu luas); user set manual
+        return 'skipped';
+    }
+
     private function logPriceChange($item, $oldPrice, $newPrice, $priceType, $regionOutlet)
     {
         ActivityLog::create([
@@ -802,6 +873,11 @@ class PriceUpdateImport implements ToCollection, WithHeadingRow, WithValidation
     public function getErrorCount()
     {
         return $this->errorCount;
+    }
+
+    public function getAvailabilityAddedCount()
+    {
+        return $this->availabilityAddedCount;
     }
 
     public function getResults()

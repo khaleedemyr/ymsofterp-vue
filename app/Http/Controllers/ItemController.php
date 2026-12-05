@@ -1904,14 +1904,21 @@ class ItemController extends Controller
         try {
             $import = new \App\Imports\PriceUpdateImport;
             \Maatwebsite\Excel\Facades\Excel::import($import, $request->file('file'));
+
+            $availAdded = $import->getAvailabilityAddedCount();
+            $msg = "Berhasil mengupdate {$import->getSuccessCount()} harga item";
+            if ($availAdded > 0) {
+                $msg .= ", dan menambahkan {$availAdded} availability (region/outlet) yang belum ada";
+            }
             
             return response()->json([
                 'success' => true,
-                'message' => "Berhasil mengupdate {$import->getSuccessCount()} harga item",
+                'message' => $msg,
                 'results' => $import->getResults(),
                 'errors' => $import->getErrors(),
                 'error_count' => $import->getErrorCount(),
-                'success_count' => $import->getSuccessCount()
+                'success_count' => $import->getSuccessCount(),
+                'availability_added_count' => $availAdded,
             ]);
         } catch (\Exception $e) {
             \Log::error('ItemController@importPriceUpdate - Error during import', [
