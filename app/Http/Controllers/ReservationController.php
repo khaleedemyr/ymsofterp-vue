@@ -1331,6 +1331,7 @@ class ReservationController extends Controller
                     $ordersUsingDp[] = [
                         'paid_number' => $row->paid_number,
                         'grand_total' => (float) $row->grand_total,
+                        'reservation_id' => $res->id,
                         'reservation_name' => $res->name,
                         'dp_amount' => (float) $res->dp,
                         'dp_paid_at' => $res->created_at?->format('Y-m-d'),

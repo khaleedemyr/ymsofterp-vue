@@ -15,33 +15,21 @@
       </div>
       <div class="border-b border-gray-200 mb-4"></div>
       <div class="mb-6">
-        <div class="font-bold text-blue-700 mb-2">Total Sales</div>
-        <div class="text-3xl font-extrabold text-blue-800 mb-2">{{ formatCurrency(totalSales) }}</div>
-        <div v-if="dpAddedToRevenue > 0 || dpUsedInTodaySales > 0" class="text-sm text-amber-700 mt-1 space-y-0.5">
-          <div v-if="dpUsedInTodaySales > 0" class="text-indigo-700">
-            Total Sales = sisa bayar (DP dipakai hari ini {{ formatCurrency(dpUsedInTodaySales) }} tidak dihitung ulang).
-          </div>
-          <div v-if="dpAddedToRevenue > 0">
-            + DP diterima hari ini {{ formatCurrency(dpAddedToRevenue) }} = <span class="font-bold text-slate-800">{{ formatCurrency(totalRevenue) }}</span> (Total Revenue)
-          </div>
-          <div v-else class="font-semibold text-slate-800">
-            Total Revenue = {{ formatCurrency(totalRevenue) }}
-          </div>
+        <div class="font-bold text-blue-700 mb-2">Total Sales / Total Revenue</div>
+        <div class="text-3xl font-extrabold text-blue-800 mb-2">{{ formatCurrency(totalRevenue) }}</div>
+        <div class="text-sm text-slate-600 mt-1">
+          = Grand Total order hari ini (DP masuk revenue saat realisasi, bukan saat DP diterima).
+        </div>
+        <div v-if="dpNotesTotal > 0" class="mt-2 text-sm text-amber-700">
+          Ada catatan DP {{ formatCurrency(dpNotesTotal) }} (diterima hari ini, belum realisasi) — <strong>tidak</strong> dihitung ke Total Revenue.
         </div>
         <div class="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
           <div class="font-semibold text-slate-700 mb-2">Bandingkan dengan Grand Total (tabel Sales)</div>
           <div class="flex justify-between gap-3"><span class="text-slate-600">Grand Total order hari ini</span><span class="font-semibold tabular-nums">{{ formatCurrency(ordersGrandTotal) }}</span></div>
-          <div class="flex justify-between gap-3"><span class="text-slate-600">Total Sales modal (sisa bayar)</span><span class="font-semibold tabular-nums">{{ formatCurrency(totalSales) }}</span></div>
-          <div class="flex justify-between gap-3"><span class="text-slate-600">Selisih Sales vs Grand Total</span><span class="font-semibold tabular-nums">{{ formatCurrency(salesVsGrandDiff) }}</span></div>
-          <div v-if="dpUsedInTodaySales > 0" class="text-xs text-indigo-700 mt-1">= DP dipakai hari ini {{ formatCurrency(dpUsedInTodaySales) }}</div>
-          <div class="border-t border-slate-200 my-2"></div>
           <div class="flex justify-between gap-3"><span class="text-slate-600">Total Revenue modal</span><span class="font-semibold tabular-nums">{{ formatCurrency(totalRevenue) }}</span></div>
-          <div class="flex justify-between gap-3"><span class="text-slate-600">Selisih Revenue vs Grand Total</span><span class="font-semibold tabular-nums" :class="revenueMatchesGrandTotal ? 'text-emerald-700' : 'text-amber-700'">{{ formatCurrency(revenueVsGrandDiff) }}</span></div>
+          <div class="flex justify-between gap-3"><span class="text-slate-600">Selisih</span><span class="font-semibold tabular-nums" :class="revenueMatchesGrandTotal ? 'text-emerald-700' : 'text-amber-700'">{{ formatCurrency(revenueVsGrandDiff) }}</span></div>
           <div v-if="revenueMatchesGrandTotal" class="mt-1 text-xs font-medium text-emerald-700">
             Cocok: Total Revenue = Grand Total.
-          </div>
-          <div v-else class="mt-1 text-xs text-amber-700">
-            Beda karena DP lintas hari (DP sudah dihitung di hari penerimaan / belum diterima hari ini).
           </div>
         </div>
       </div>
@@ -90,129 +78,71 @@
           </tbody>
         </table>
       </div>
-      <!-- DP Reservasi - selalu tampil setelah loading -->
+      <!-- DP Reservasi -->
       <div class="mb-8">
-        <div class="font-bold text-amber-700 mb-3">DP Reservasi</div>
+        <div class="font-bold text-amber-700 mb-1">DP Reservasi</div>
+        <div class="text-xs text-slate-500 mb-3">
+          DP hanya dicatat (notes) saat diterima beda tanggal dari realisasi. Saat realisasi, DP ikut Total Revenue lewat Grand Total bill. Jika DP &amp; realisasi sama hari: tanpa notes.
+        </div>
         <div v-if="loadingDp" class="text-gray-400 italic">Loading DP reservasi...</div>
         <template v-else>
-          <!-- 1) DP jadwal hari ini -->
+          <!-- Catatan: DP diterima hari ini, belum realisasi hari ini -->
           <div class="mb-4">
-            <div class="flex items-center gap-2 mb-1">
-              <div class="text-sm font-semibold text-amber-800">DP Reservasi (jadwal hari ini)</div>
+            <div class="text-sm font-semibold text-amber-800 mb-1">
+              Catatan DP (tidak masuk Total Revenue)
             </div>
-            <template v-if="(dpSummary.total_dp || 0) > 0">
-              <div class="text-lg font-semibold text-amber-800 mb-1">{{ formatCurrency(dpSummary.total_dp) }}</div>
-              <table v-if="dpReservationsList.length" class="min-w-full text-sm rounded shadow mb-2">
+            <template v-if="dpNotesList.length > 0">
+              <div class="text-lg font-semibold text-amber-800 mb-1">{{ formatCurrency(dpNotesTotal) }}</div>
+              <table class="min-w-full text-sm rounded shadow mb-2">
                 <thead>
                   <tr class="bg-amber-100 text-amber-900">
                     <th class="px-3 py-2 text-left">Atas Nama</th>
                     <th class="px-3 py-2 text-left">Jadwal</th>
                     <th class="px-3 py-2 text-right">DP</th>
                     <th class="px-3 py-2 text-left">Jenis Pembayaran</th>
+                    <th class="px-3 py-2 text-left">Keterangan</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="(row, idx) in dpReservationsList" :key="'dpr-' + idx" class="bg-white border-b last:border-b-0">
-                    <td class="px-3 py-2">
-                      {{ row.name || '-' }}
-                      <div v-if="row.dp_received_at && !isSameReportDate(row.dp_received_at)" class="text-[11px] text-amber-600">
-                        DP masuk {{ formatDateIndo(row.dp_received_at) }} (sudah dihitung hari itu)
-                      </div>
-                      <div v-else-if="row.dp_received_at && isSameReportDate(row.dp_received_at)" class="text-[11px] text-emerald-700">
-                        DP masuk hari ini → ikut Total Revenue
-                      </div>
-                    </td>
-                    <td class="px-3 py-2">{{ row.reservation_date ? formatDateIndo(row.reservation_date) : '-' }}</td>
-                    <td class="px-3 py-2 text-right">{{ formatCurrency(row.dp) }}</td>
-                    <td class="px-3 py-2">{{ row.payment_type_name || '-' }}</td>
-                  </tr>
-                </tbody>
-              </table>
-              <table v-else class="min-w-full text-sm rounded shadow">
-                <thead>
-                  <tr class="bg-amber-100 text-amber-900">
-                    <th class="px-3 py-2 text-left">Jenis Pembayaran</th>
-                    <th class="px-3 py-2 text-right">Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="row in dpBreakdown" :key="'dp-' + (row.payment_type_name || '')" class="bg-white border-b last:border-b-0">
-                    <td class="px-3 py-2">{{ row.payment_type_name || '-' }}</td>
-                    <td class="px-3 py-2 text-right">{{ formatCurrency(row.total) }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </template>
-            <div v-else class="text-gray-500 text-sm italic">Tidak ada DP untuk reservasi dengan jadwal hari ini.</div>
-          </div>
-          <!-- 2) DP diterima hari ini untuk reservasi tanggal mendatang -->
-          <div class="mb-4">
-            <div class="flex items-center gap-2 mb-1">
-              <div class="text-sm font-semibold text-emerald-800">DP Diterima Hari Ini (untuk reservasi tanggal mendatang)</div>
-            </div>
-            <template v-if="dpFutureTotal > 0">
-              <div class="text-lg font-semibold text-emerald-800 mb-1">{{ formatCurrency(dpFutureTotal) }}</div>
-              <table v-if="dpFutureReservationsList.length" class="min-w-full text-sm rounded shadow mb-2">
-                <thead>
-                  <tr class="bg-emerald-100 text-emerald-900">
-                    <th class="px-3 py-2 text-left">Atas Nama</th>
-                    <th class="px-3 py-2 text-left">Jadwal Reservasi</th>
-                    <th class="px-3 py-2 text-right">DP</th>
-                    <th class="px-3 py-2 text-left">Jenis Pembayaran</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="(row, idx) in dpFutureReservationsList" :key="'dpfr-' + idx" class="bg-white border-b last:border-b-0">
+                  <tr v-for="(row, idx) in dpNotesList" :key="'dpn-' + idx" class="bg-white border-b last:border-b-0">
                     <td class="px-3 py-2">{{ row.name || '-' }}</td>
                     <td class="px-3 py-2">{{ row.reservation_date ? formatDateIndo(row.reservation_date) : '-' }}</td>
                     <td class="px-3 py-2 text-right">{{ formatCurrency(row.dp) }}</td>
                     <td class="px-3 py-2">{{ row.payment_type_name || '-' }}</td>
-                  </tr>
-                </tbody>
-              </table>
-              <table v-else class="min-w-full text-sm rounded shadow">
-                <thead>
-                  <tr class="bg-emerald-100 text-emerald-900">
-                    <th class="px-3 py-2 text-left">Jenis Pembayaran</th>
-                    <th class="px-3 py-2 text-right">Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="row in dpFutureBreakdown" :key="'dpf-' + (row.payment_type_name || '')" class="bg-white border-b last:border-b-0">
-                    <td class="px-3 py-2">{{ row.payment_type_name || '-' }}</td>
-                    <td class="px-3 py-2 text-right">{{ formatCurrency(row.total) }}</td>
+                    <td class="px-3 py-2 text-xs text-amber-700">{{ row.note_label || 'Notes saja' }}</td>
                   </tr>
                 </tbody>
               </table>
             </template>
-            <div v-else class="text-gray-500 text-sm italic">Tidak ada DP diterima hari ini untuk reservasi tanggal mendatang.</div>
+            <div v-else class="text-gray-500 text-sm italic">Tidak ada catatan DP untuk hari ini.</div>
           </div>
-          <!-- 3) Transaksi hari ini yang menggunakan DP -->
-          <div>
-            <div class="text-sm font-semibold text-indigo-800 mb-1">Transaksi Hari Ini yang Menggunakan DP</div>
-            <template v-if="ordersUsingDp.length > 0">
-              <table class="min-w-full text-sm rounded shadow">
-                <thead>
-                  <tr class="bg-indigo-100 text-indigo-900">
-                    <th class="px-3 py-2 text-left">No. Bayar</th>
-                    <th class="px-3 py-2 text-left">Reservasi</th>
-                    <th class="px-3 py-2 text-right">Total</th>
-                    <th class="px-3 py-2 text-right">DP</th>
-                    <th class="px-3 py-2 text-left">Tanggal DP</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="(row, idx) in ordersUsingDp" :key="'ord-dp-' + idx" class="bg-white border-b last:border-b-0">
-                    <td class="px-3 py-2">{{ row.paid_number || '-' }}</td>
-                    <td class="px-3 py-2">{{ row.reservation_name || '-' }}</td>
-                    <td class="px-3 py-2 text-right">{{ formatCurrency(row.grand_total) }}</td>
-                    <td class="px-3 py-2 text-right">{{ formatCurrency(row.dp_amount) }}</td>
-                    <td class="px-3 py-2">{{ row.dp_paid_at ? formatDateIndo(row.dp_paid_at) : '-' }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </template>
-            <div v-else class="text-gray-500 text-sm italic">Tidak ada transaksi hari ini yang menggunakan DP.</div>
+
+          <!-- Realisasi memakai DP sebelumnya (lintas hari) — info saja, sudah di Grand Total -->
+          <div v-if="ordersUsingDpCrossDay.length > 0">
+            <div class="text-sm font-semibold text-indigo-800 mb-1">
+              Realisasi hari ini memakai DP sebelumnya
+            </div>
+            <div class="text-xs text-slate-500 mb-2">Sudah masuk Total Revenue lewat Grand Total bill (bukan notes).</div>
+            <table class="min-w-full text-sm rounded shadow">
+              <thead>
+                <tr class="bg-indigo-100 text-indigo-900">
+                  <th class="px-3 py-2 text-left">No. Bayar</th>
+                  <th class="px-3 py-2 text-left">Reservasi</th>
+                  <th class="px-3 py-2 text-right">Total</th>
+                  <th class="px-3 py-2 text-right">DP</th>
+                  <th class="px-3 py-2 text-left">Tanggal DP</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(row, idx) in ordersUsingDpCrossDay" :key="'ord-dp-' + idx" class="bg-white border-b last:border-b-0">
+                  <td class="px-3 py-2">{{ row.paid_number || '-' }}</td>
+                  <td class="px-3 py-2">{{ row.reservation_name || '-' }}</td>
+                  <td class="px-3 py-2 text-right">{{ formatCurrency(row.grand_total) }}</td>
+                  <td class="px-3 py-2 text-right">{{ formatCurrency(row.dp_amount) }}</td>
+                  <td class="px-3 py-2">{{ row.dp_paid_at ? formatDateIndo(row.dp_paid_at) : '-' }}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </template>
       </div>
@@ -354,17 +284,14 @@ function isSameReportDate(val) {
   return toDateOnly(val) === toDateOnly(props.tanggal);
 }
 
-const totalDp = computed(() => (Number(dpSummary.value.total_dp) || 0) + (Number(dpSummary.value.dp_future_total) || 0));
-const dpBreakdown = computed(() => dpSummary.value.breakdown || []);
 const dpReservationsList = computed(() => dpSummary.value.dp_reservations || []);
-const dpFutureTotal = computed(() => Number(dpSummary.value.dp_future_total) || 0);
-const dpFutureBreakdown = computed(() => dpSummary.value.dp_future_breakdown || []);
 const dpFutureReservationsList = computed(() => dpSummary.value.dp_future_reservations || []);
 const ordersUsingDp = computed(() => {
   const seen = new Set();
   return (dpSummary.value.orders_using_dp || []).filter((row) => {
     const key = [
       row?.paid_number || '',
+      row?.reservation_id || '',
       row?.reservation_name || '',
       Number(row?.grand_total) || 0,
       Number(row?.dp_amount) || 0,
@@ -376,42 +303,64 @@ const ordersUsingDp = computed(() => {
     return true;
   });
 });
-const dpUsedByPaidNumber = computed(() => {
-  const map = new Map();
+
+// Reservasi yang sudah realisasi (order paid) hari report
+const settledReservationIds = computed(() => {
+  const ids = new Set();
   for (const row of ordersUsingDp.value) {
-    const pn = row?.paid_number ? String(row.paid_number) : '';
-    if (!pn) continue;
-    map.set(pn, (map.get(pn) || 0) + (Number(row?.dp_amount) || 0));
+    if (row?.reservation_id != null) ids.add(Number(row.reservation_id));
   }
-  return map;
+  return ids;
 });
-// Cash-basis: Total Sales = grand_total dikurangi DP yang dipakai di transaksi hari ini (hindari dobel lintas hari).
-const totalSales = computed(() => {
-  const dpMap = dpUsedByPaidNumber.value;
-  return (props.orders || []).reduce((sum, o) => {
-    let gt = Number(o.grand_total) || 0;
-    const pn = o?.paid_number ? String(o.paid_number) : '';
-    if (pn && dpMap.has(pn)) {
-      gt = Math.max(0, gt - (dpMap.get(pn) || 0));
-    }
-    return sum + gt;
-  }, 0);
-});
-const dpUsedInTodaySales = computed(() => {
-  return ordersUsingDp.value.reduce((sum, row) => sum + (Number(row?.dp_amount) || 0), 0);
-});
-// Hanya DP yang uangnya masuk hari report: jadwal hari ini + diterima hari ini, dengan dp_received_at = hari ini.
-const dpReceivedTodayFromSchedule = computed(() =>
-  dpReservationsList.value
-    .filter((r) => isSameReportDate(r.dp_received_at))
-    .reduce((sum, r) => sum + (Number(r.dp) || 0), 0)
+
+// Realisasi hari ini yang DP-nya beda tanggal (info saja; sudah di Grand Total)
+const ordersUsingDpCrossDay = computed(() =>
+  ordersUsingDp.value.filter((row) => row?.dp_paid_at && !isSameReportDate(row.dp_paid_at))
 );
-const dpAddedToRevenue = computed(() => dpReceivedTodayFromSchedule.value + dpFutureTotal.value);
-const totalRevenue = computed(() => totalSales.value + dpAddedToRevenue.value);
+
+/**
+ * Catatan DP (TIDAK masuk Total Revenue):
+ * - DP diterima hari ini untuk jadwal mendatang
+ * - DP diterima hari ini + jadwal hari ini, tapi BELUM realisasi hari ini
+ * Sama hari DP+realisasi → tidak muncul di notes (langsung lewat Grand Total).
+ */
+const dpNotesList = computed(() => {
+  const settled = settledReservationIds.value;
+  const notes = [];
+
+  for (const row of dpFutureReservationsList.value) {
+    notes.push({
+      ...row,
+      note_label: 'DP diterima hari ini, jadwal mendatang',
+    });
+  }
+
+  for (const row of dpReservationsList.value) {
+    const id = row?.id != null ? Number(row.id) : null;
+    const receivedToday = isSameReportDate(row?.dp_received_at);
+    const alreadySettled = id != null && settled.has(id);
+    // Notes hanya jika uang DP masuk hari ini dan belum realisasi hari ini
+    if (receivedToday && !alreadySettled) {
+      notes.push({
+        ...row,
+        note_label: 'DP diterima hari ini, belum realisasi',
+      });
+    }
+  }
+
+  return notes;
+});
+
+const dpNotesTotal = computed(() =>
+  dpNotesList.value.reduce((sum, r) => sum + (Number(r.dp) || 0), 0)
+);
+
+// Realisasi-basis: Total Revenue = Grand Total order hari ini (DP ikut saat bill realisasi).
 const ordersGrandTotal = computed(() =>
   (props.orders || []).reduce((sum, o) => sum + (Number(o.grand_total) || 0), 0)
 );
-const salesVsGrandDiff = computed(() => ordersGrandTotal.value - totalSales.value);
+const totalSales = computed(() => ordersGrandTotal.value);
+const totalRevenue = computed(() => ordersGrandTotal.value);
 const revenueVsGrandDiff = computed(() => totalRevenue.value - ordersGrandTotal.value);
 const revenueMatchesGrandTotal = computed(() => Math.abs(revenueVsGrandDiff.value) < 1);
 const totalCash = computed(() => {
@@ -842,16 +791,11 @@ async function exportToExcel() {
 
   const summaryData = [
     ['Grand Total order hari ini (tabel Sales)', formatNumberForExcel(ordersGrandTotal.value)],
-    ['Total Sales (sisa bayar, DP tidak dihitung ulang)', formatNumberForExcel(totalSales.value)],
-    ['Selisih Sales vs Grand Total', formatNumberForExcel(salesVsGrandDiff.value)],
-    ...(dpUsedInTodaySales.value > 0
-      ? [['DP dipakai di transaksi hari ini', formatNumberForExcel(dpUsedInTodaySales.value)]]
-      : []),
-    ...(dpAddedToRevenue.value > 0
-      ? [['DP diterima hari ini (penyesuaian Revenue)', formatNumberForExcel(dpAddedToRevenue.value)]]
-      : []),
-    ['Total Revenue', formatNumberForExcel(totalRevenue.value)],
+    ['Total Revenue (= Grand Total; DP ikut saat realisasi)', formatNumberForExcel(totalRevenue.value)],
     ['Selisih Revenue vs Grand Total', formatNumberForExcel(revenueVsGrandDiff.value)],
+    ...(dpNotesTotal.value > 0
+      ? [['Catatan DP (tidak masuk Total Revenue)', formatNumberForExcel(dpNotesTotal.value)]]
+      : []),
     ['Total Cash', formatNumberForExcel(totalCash.value)],
     ['Total Pengeluaran', formatNumberForExcel(totalExpenses.value)],
     ['Nilai Setor Cash', formatNumberForExcel(nilaiSetorCash.value)]
@@ -890,88 +834,38 @@ async function exportToExcel() {
   });
   rowNum += 1;
 
-  if ((dpSummary.value.total_dp || 0) > 0) {
-    ws.getCell(rowNum, 1).value = 'DP Reservasi (jadwal hari ini)';
+  if (dpNotesList.value.length > 0) {
+    ws.getCell(rowNum, 1).value = 'Catatan DP (tidak masuk Total Revenue)';
     ws.getCell(rowNum, 1).font = sectionFont;
     rowNum += 1;
-    if ((dpReservationsList.value || []).length > 0) {
-      ws.getRow(rowNum).values = [null, 'Atas Nama', 'Jadwal', 'DP', 'Jenis Pembayaran'];
-      styleHeaderRow(ws, rowNum);
-      rowNum += 1;
-      (dpReservationsList.value || []).forEach((row) => {
-        ws.getRow(rowNum).values = [
-          null,
-          row.name || '-',
-          row.reservation_date ? formatDateIndo(row.reservation_date) : '-',
-          formatNumberForExcel(row.dp),
-          row.payment_type_name || '-',
-        ];
-        ws.getCell(rowNum, 4).numFmt = '#,##0';
-        rowNum += 1;
-      });
-      ws.getRow(rowNum).values = [null, 'Total DP', '', formatNumberForExcel(dpSummary.value.total_dp), ''];
+    ws.getRow(rowNum).values = [null, 'Atas Nama', 'Jadwal', 'DP', 'Jenis Pembayaran', 'Keterangan'];
+    styleHeaderRow(ws, rowNum);
+    rowNum += 1;
+    dpNotesList.value.forEach((row) => {
+      ws.getRow(rowNum).values = [
+        null,
+        row.name || '-',
+        row.reservation_date ? formatDateIndo(row.reservation_date) : '-',
+        formatNumberForExcel(row.dp),
+        row.payment_type_name || '-',
+        row.note_label || 'Notes saja',
+      ];
       ws.getCell(rowNum, 4).numFmt = '#,##0';
-    } else {
-      ws.getRow(rowNum).values = [null, 'Jenis Pembayaran', 'Total'];
-      styleHeaderRow(ws, rowNum);
       rowNum += 1;
-      (dpBreakdown.value || []).forEach(row => {
-        ws.getRow(rowNum).values = [null, row.payment_type_name || '-', formatNumberForExcel(row.total)];
-        ws.getCell(rowNum, 3).numFmt = '#,##0';
-        rowNum += 1;
-      });
-      ws.getRow(rowNum).values = [null, 'Total', formatNumberForExcel(dpSummary.value.total_dp)];
-      ws.getCell(rowNum, 3).numFmt = '#,##0';
-    }
-    rowNum += 1;
-    rowNum += 1;
+    });
+    ws.getRow(rowNum).values = [null, 'Total Catatan DP', '', formatNumberForExcel(dpNotesTotal.value), '', ''];
+    ws.getCell(rowNum, 4).numFmt = '#,##0';
+    rowNum += 2;
   }
 
-  if (dpFutureTotal.value > 0) {
-    ws.getCell(rowNum, 1).value = 'DP Diterima Hari Ini (untuk reservasi tanggal mendatang)';
-    ws.getCell(rowNum, 1).font = sectionFont;
-    rowNum += 1;
-    if ((dpFutureReservationsList.value || []).length > 0) {
-      ws.getRow(rowNum).values = [null, 'Atas Nama', 'Jadwal Reservasi', 'DP', 'Jenis Pembayaran'];
-      styleHeaderRow(ws, rowNum);
-      rowNum += 1;
-      (dpFutureReservationsList.value || []).forEach((row) => {
-        ws.getRow(rowNum).values = [
-          null,
-          row.name || '-',
-          row.reservation_date ? formatDateIndo(row.reservation_date) : '-',
-          formatNumberForExcel(row.dp),
-          row.payment_type_name || '-',
-        ];
-        ws.getCell(rowNum, 4).numFmt = '#,##0';
-        rowNum += 1;
-      });
-      ws.getRow(rowNum).values = [null, 'Total DP', '', formatNumberForExcel(dpFutureTotal.value), ''];
-      ws.getCell(rowNum, 4).numFmt = '#,##0';
-    } else {
-      ws.getRow(rowNum).values = [null, 'Jenis Pembayaran', 'Total'];
-      styleHeaderRow(ws, rowNum);
-      rowNum += 1;
-      (dpFutureBreakdown.value || []).forEach(row => {
-        ws.getRow(rowNum).values = [null, row.payment_type_name || '-', formatNumberForExcel(row.total)];
-        ws.getCell(rowNum, 3).numFmt = '#,##0';
-        rowNum += 1;
-      });
-      ws.getRow(rowNum).values = [null, 'Total', formatNumberForExcel(dpFutureTotal.value)];
-      ws.getCell(rowNum, 3).numFmt = '#,##0';
-    }
-    rowNum += 1;
-    rowNum += 1;
-  }
-
-  if (ordersUsingDp.value && ordersUsingDp.value.length > 0) {
-    ws.getCell(rowNum, 1).value = 'Transaksi Hari Ini yang Menggunakan DP';
+  if (ordersUsingDpCrossDay.value.length > 0) {
+    ws.getCell(rowNum, 1).value = 'Realisasi hari ini memakai DP sebelumnya (sudah di Grand Total)';
     ws.getCell(rowNum, 1).font = sectionFont;
     rowNum += 1;
     ws.getRow(rowNum).values = [null, 'No. Bayar', 'Reservasi', 'Total', 'DP', 'Tanggal DP'];
     styleHeaderRow(ws, rowNum);
     rowNum += 1;
-    ordersUsingDp.value.forEach(row => {
+    ordersUsingDpCrossDay.value.forEach((row) => {
       ws.getRow(rowNum).values = [null, row.paid_number || '-', row.reservation_name || '-', formatNumberForExcel(row.grand_total), formatNumberForExcel(row.dp_amount), row.dp_paid_at || '-'];
       ws.getCell(rowNum, 4).numFmt = '#,##0';
       ws.getCell(rowNum, 5).numFmt = '#,##0';
