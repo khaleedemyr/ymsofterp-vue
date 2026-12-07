@@ -648,10 +648,12 @@ const validateAndSubmit = async () => {
     await submit()
   } catch (error) {
     console.error('Error submitting form:', error)
+    const msg = error.response?.data?.message || error.message || 'Terjadi error saat simpan data.'
     Swal.fire({
       icon: 'error',
       title: 'Gagal',
-      text: error.response?.data?.message || error.message || 'Terjadi error saat simpan data.'
+      html: `<div class="text-left text-sm whitespace-pre-line">${String(msg).replace(/\n/g, '<br>')}</div>`,
+      width: 640
     })
   } finally {
     isSubmitting.value = false
@@ -726,7 +728,9 @@ const submit = async () => {
   try {
     const response = await axios.post(route('butcher-processes.store'), formData, {
       headers: {
-        'Content-Type': 'multipart/form-data'
+        'Content-Type': 'multipart/form-data',
+        'Accept': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest'
       }
     });
     
@@ -739,10 +743,19 @@ const submit = async () => {
       window.location.href = route('butcher-processes.index');
     } else {
       throw new Error(response.data.message || 'Failed to create butcher process');
-        }
-  } catch (error) {
-    throw error;
     }
+  } catch (error) {
+    const errors = error.response?.data?.errors
+    if (errors && typeof errors === 'object') {
+      const detail = Object.values(errors).flat().filter(Boolean)
+      if (detail.length) {
+        error.message = 'Validasi gagal:\n• ' + detail.join('\n• ')
+      }
+    } else if (error.response?.data?.message) {
+      error.message = error.response.data.message
+    }
+    throw error
+  }
 }
 
 function handleImageUpload(e, item) {

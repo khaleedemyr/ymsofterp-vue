@@ -270,31 +270,31 @@ class ButcherProcessController extends Controller
             }
             $request->merge(['items' => $items]);
         }
-        $request->validate([
-            'warehouse_id' => 'required|exists:warehouses,id',
-            'good_receive_id' => 'nullable|exists:food_good_receives,id',
-            'items' => 'required|array|min:1',
-            'items.*.whole_item_id' => 'required|exists:items,id',
-            'items.*.pcs_item_id' => 'required|exists:items,id',
-            'items.*.whole_qty' => 'required|numeric|min:0',
-            'items.*.pcs_qty' => 'required|numeric|min:0',
-            'items.*.unit_id' => 'required|exists:units,id',
-            'items.*.slaughter_date' => 'nullable|date',
-            'items.*.packing_date' => 'nullable|date',
-            'items.*.butcher_slaughter_date' => 'nullable|date',
-            'items.*.butcher_packaging_date' => 'nullable|date',
-            'items.*.batch_est' => 'nullable|string|max:255',
-            'items.*.qty_purchase' => 'nullable|numeric|min:0',
-            'items.*.attachment_pdf' => 'nullable|file|mimes:pdf|max:2048',
-            'items.*.upload_image' => 'nullable|file|mimes:jpg,jpeg,png|max:2048',
-            'certificates' => 'required|array|min:1',
-            'certificates.*.producer_name' => 'required|string',
-            'certificates.*.certificate_number' => 'required|string',
-            'certificates.*.file' => 'required|file|mimes:pdf,jpg,jpeg,png|max:2048',
-            'notes' => 'nullable|string'
-        ]);
-
         try {
+            $request->validate([
+                'warehouse_id' => 'required|exists:warehouses,id',
+                'good_receive_id' => 'nullable|exists:food_good_receives,id',
+                'items' => 'required|array|min:1',
+                'items.*.whole_item_id' => 'required|exists:items,id',
+                'items.*.pcs_item_id' => 'required|exists:items,id',
+                'items.*.whole_qty' => 'required|numeric|min:0',
+                'items.*.pcs_qty' => 'required|numeric|min:0',
+                'items.*.unit_id' => 'required|exists:units,id',
+                'items.*.slaughter_date' => 'nullable|date',
+                'items.*.packing_date' => 'nullable|date',
+                'items.*.butcher_slaughter_date' => 'nullable|date',
+                'items.*.butcher_packaging_date' => 'nullable|date',
+                'items.*.batch_est' => 'nullable|string|max:255',
+                'items.*.qty_purchase' => 'nullable|numeric|min:0',
+                'items.*.attachment_pdf' => 'nullable|file|mimes:pdf|max:2048',
+                'items.*.upload_image' => 'nullable|file|mimes:jpg,jpeg,png|max:2048',
+                'certificates' => 'required|array|min:1',
+                'certificates.*.producer_name' => 'required|string',
+                'certificates.*.certificate_number' => 'required|string',
+                'certificates.*.file' => 'required|file|mimes:pdf,jpg,jpeg,png|max:2048',
+                'notes' => 'nullable|string'
+            ]);
+
             DB::beginTransaction();
             // Log::info('BUTCHER STORE: Mulai simpan butcher process', $request->all());
 
@@ -430,10 +430,11 @@ class ButcherProcessController extends Controller
                     ]);
 
                     // Update inventory for pcs item (increase) — qty_small harus dalam unit kecil (gram), bukan 1:1 dengan pcs
-                    $pcsInventoryItem = FoodInventoryItem::where('item_id', $item['pcs_item_id'])->first();
+                    // Auto-create food_inventory_items jika belum ada (sering terjadi item PCS baru seperti Lamb Rack)
+                    $pcsInventoryItem = $this->ensureFoodInventoryItem((int) $item['pcs_item_id'], $pcsItemModel);
                     $pcsInventory = FoodInventoryStock::firstOrCreate(
                         [
-                            'inventory_item_id' => $pcsInventoryItem->id ?? 0,
+                            'inventory_item_id' => $pcsInventoryItem->id,
                             'warehouse_id' => $request->warehouse_id
                         ],
                         ['qty_small' => 0, 'qty_medium' => 0, 'qty_large' => 0]
@@ -455,7 +456,7 @@ class ButcherProcessController extends Controller
                     $saldo_value_pcs = $saldo_qty_small_pcs * $costPerSmall;
                     // Insert ke FoodInventoryCard (PCS)
                     \App\Models\FoodInventoryCard::create([
-                        'inventory_item_id' => $pcsInventoryItem->id ?? null,
+                        'inventory_item_id' => $pcsInventoryItem->id,
                         'warehouse_id' => $request->warehouse_id,
                         'date' => now()->toDateString(),
                         'reference_type' => 'butcher_process',
@@ -474,7 +475,7 @@ class ButcherProcessController extends Controller
                     // Cost history jika ada perubahan MAC pada item PCS
                     if (empty($item['costs_0'])) {
                         \DB::table('food_inventory_cost_histories')->insert([
-                            'inventory_item_id' => $pcsInventoryItem->id ?? null,
+                            'inventory_item_id' => $pcsInventoryItem->id,
                             'warehouse_id' => $request->warehouse_id,
                             'date' => now()->toDateString(),
                             'old_cost' => 0,
@@ -521,8 +522,8 @@ class ButcherProcessController extends Controller
             ]);
 
 
-            // Jika request expects JSON (AJAX/axios)
-            if ($request->expectsJson() || $request->wantsJson() || $request->isJson() || $request->header('Accept') === 'application/json') {
+            // Jika request expects JSON (AJAX/axios) / multipart dari Create.vue
+            if ($this->wantsJsonResponse($request)) {
                 return response()->json([
                     'success' => true,
                     'id' => $butcherProcess->id,
@@ -532,11 +533,65 @@ class ButcherProcessController extends Controller
             // Jika request biasa (form biasa)
             return redirect()->route('butcher-processes.show', $butcherProcess->id)
                 ->with('success', 'Butcher process created successfully');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
+            $flat = collect($e->errors())->flatten()->unique()->values()->all();
+            if ($this->wantsJsonResponse($request)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Validasi gagal: '.implode(' ', $flat),
+                    'errors' => $e->errors(),
+                ], 422);
+            }
+            throw $e;
         } catch (\Exception $e) {
-            DB::rollBack();
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
             Log::error('ButcherProcess store error', ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
+            if ($this->wantsJsonResponse($request)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage() ?: 'Failed to create butcher process',
+                ], 500);
+            }
             return back()->with('error', $e->getMessage());
         }
+    }
+
+    private function wantsJsonResponse(Request $request): bool
+    {
+        return $request->expectsJson()
+            || $request->wantsJson()
+            || $request->ajax()
+            || str_contains((string) $request->header('Accept', ''), 'application/json')
+            || $request->header('X-Requested-With') === 'XMLHttpRequest';
+    }
+
+    /**
+     * Pastikan ada baris food_inventory_items untuk item (PCS/whole).
+     * Tanpa ini butcher create gagal saat insert stock/card/cost history.
+     */
+    private function ensureFoodInventoryItem(int $itemId, ?Item $itemMaster = null): FoodInventoryItem
+    {
+        $existing = FoodInventoryItem::where('item_id', $itemId)->first();
+        if ($existing) {
+            return $existing;
+        }
+
+        $itemMaster = $itemMaster ?: Item::find($itemId);
+        if (! $itemMaster) {
+            throw new \RuntimeException("Item master #{$itemId} tidak ditemukan saat membuat inventory item.");
+        }
+
+        return FoodInventoryItem::create([
+            'item_id' => $itemId,
+            'small_unit_id' => $itemMaster->small_unit_id,
+            'medium_unit_id' => $itemMaster->medium_unit_id,
+            'large_unit_id' => $itemMaster->large_unit_id,
+        ]);
     }
 
     public function show($id)
