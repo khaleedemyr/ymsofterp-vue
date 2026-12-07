@@ -231,7 +231,7 @@
                             {{ u.name }}{{ u.is_medium ? ' (Medium)' : '' }}
                           </option>
                         </select>
-                        <div v-if="form.payment_method === 'contra_bon' && item.unitOptions.find(u => u.id === item.unit_id)?.is_medium" 
+                        <div v-if="form.payment_method === 'contra_bon' && item.unitOptions.find(u => String(u.id) === String(item.unit_id))?.is_medium" 
                              class="absolute -top-1 -right-1 bg-blue-500 text-white text-xs px-1 rounded-full">
                           Auto
                         </div>
@@ -668,8 +668,41 @@ function onFileChange(e) {
   filePreviews.value = files.value.map(file => URL.createObjectURL(file))
 }
 
+function resolveUnitName(item) {
+  const opts = item?.unitOptions || []
+  const found = opts.find(u => String(u.id) === String(item.unit_id))
+  return found?.name || ''
+}
+
+function getCompletableItems() {
+  return (form.value.items || []).filter((item) => {
+    const name = String(item.item_name || '').trim()
+    const qty = Number(item.qty)
+    const price = Number(item.price)
+    const unitId = item.unit_id
+    return name !== '' && unitId !== '' && unitId != null && Number.isFinite(qty) && qty > 0 && Number.isFinite(price) && price >= 0
+  })
+}
+
 async function submit() {
   if (loading.value) return
+
+  if (!form.value.outlet_id) {
+    await Swal.fire({ icon: 'warning', title: 'Validasi', text: 'Outlet wajib dipilih.', confirmButtonColor: '#F59E0B' })
+    return
+  }
+  if (!form.value.warehouse_outlet_id) {
+    await Swal.fire({ icon: 'warning', title: 'Validasi', text: 'Warehouse outlet wajib dipilih.', confirmButtonColor: '#F59E0B' })
+    return
+  }
+  if (!form.value.payment_method) {
+    await Swal.fire({ icon: 'warning', title: 'Validasi', text: 'Metode pembayaran wajib dipilih.', confirmButtonColor: '#F59E0B' })
+    return
+  }
+  if (!form.value.supplier?.id) {
+    await Swal.fire({ icon: 'warning', title: 'Validasi', text: 'Supplier wajib dipilih.', confirmButtonColor: '#F59E0B' })
+    return
+  }
 
   if (form.value.transaction_date && form.value.transaction_date < todayDate) {
     await Swal.fire({
@@ -680,6 +713,30 @@ async function submit() {
       confirmButtonColor: '#F59E0B'
     })
     return
+  }
+
+  const itemsToSave = getCompletableItems()
+  if (itemsToSave.length === 0) {
+    await Swal.fire({
+      icon: 'warning',
+      title: 'Validasi',
+      text: 'Minimal 1 item lengkap (nama, qty > 0, unit, harga) harus diisi.',
+      confirmButtonColor: '#F59E0B'
+    })
+    return
+  }
+
+  // Cegah unit kosong karena mismatch tipe id (string vs number)
+  for (const item of itemsToSave) {
+    if (!resolveUnitName(item)) {
+      await Swal.fire({
+        icon: 'warning',
+        title: 'Validasi',
+        text: `Unit untuk item "${item.item_name}" tidak valid. Pilih ulang unit.`,
+        confirmButtonColor: '#F59E0B'
+      })
+      return
+    }
   }
 
   await fetchPriceGuard()
@@ -718,17 +775,17 @@ async function submit() {
     formData.append('outlet_id', form.value.outlet_id)
     formData.append('warehouse_outlet_id', form.value.warehouse_outlet_id)
     formData.append('transaction_date', form.value.transaction_date)
-    formData.append('notes', form.value.notes)
+    formData.append('notes', form.value.notes || '')
     formData.append('payment_method', form.value.payment_method)
-    formData.append('supplier_id', form.value.supplier ? form.value.supplier.id : '')
-    form.value.items.forEach((item, idx) => {
-      formData.append(`items[${idx}][item_name]`, item.item_name)
-      formData.append(`items[${idx}][qty]`, item.qty)
-      formData.append(`items[${idx}][unit_id]`, item.unit_id)
-      formData.append(`items[${idx}][unit]`, item.unitOptions.find(u => u.id === item.unit_id)?.name || '')
-      formData.append(`items[${idx}][price]`, item.price)
+    formData.append('supplier_id', form.value.supplier.id)
+    itemsToSave.forEach((item, idx) => {
+      formData.append(`items[${idx}][item_name]`, String(item.item_name).trim())
+      formData.append(`items[${idx}][qty]`, String(item.qty))
+      formData.append(`items[${idx}][unit_id]`, String(item.unit_id))
+      formData.append(`items[${idx}][unit]`, resolveUnitName(item))
+      formData.append(`items[${idx}][price]`, String(item.price))
     })
-    files.value.forEach((file, idx) => {
+    files.value.forEach((file) => {
       formData.append('invoices[]', file)
     })
     const res = await axios.post('/retail-food', formData, {
@@ -745,7 +802,14 @@ async function submit() {
       router.visit('/retail-food')
     }
   } catch (e) {
-    const msg = e.response?.data?.message || 'Gagal menyimpan transaksi'
+    const errors = e.response?.data?.errors
+    let msg = e.response?.data?.message || 'Gagal menyimpan transaksi'
+    if (errors && typeof errors === 'object') {
+      const detail = Object.values(errors).flat().filter(Boolean)
+      if (detail.length) {
+        msg = 'Validasi gagal:\n• ' + detail.join('\n• ')
+      }
+    }
     Swal.fire({
       icon: 'error',
       title: e.response?.data?.error_type === 'price_guard' ? 'Harga Tidak Wajar' : 'Gagal',

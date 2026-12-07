@@ -229,20 +229,33 @@ class RetailFoodController extends Controller
         try {
             $request->validate([
                 'outlet_id' => 'required|exists:tbl_data_outlet,id_outlet',
+                'warehouse_outlet_id' => 'required|exists:warehouse_outlets,id',
                 'transaction_date' => 'required|date|after_or_equal:today',
                 'items' => 'required|array|min:1',
                 'items.*.item_name' => 'required|string',
-                'items.*.qty' => 'required|numeric|min:0',
+                'items.*.qty' => 'required|numeric|min:0.001',
                 'items.*.unit' => 'required|string',
+                'items.*.unit_id' => 'nullable',
                 'items.*.price' => 'required|numeric|min:0',
                 'notes' => 'nullable|string',
                 'payment_method' => 'required|in:cash,contra_bon',
-                'supplier_id' => 'nullable|exists:suppliers,id',
+                'supplier_id' => 'required|exists:suppliers,id',
             ], [
                 'transaction_date.after_or_equal' => 'Tanggal transaksi tidak boleh backdate. Pilih tanggal hari ini atau setelahnya.',
+                'warehouse_outlet_id.required' => 'Warehouse outlet wajib dipilih.',
+                'warehouse_outlet_id.exists' => 'Warehouse outlet tidak ditemukan.',
+                'supplier_id.required' => 'Supplier wajib dipilih.',
+                'supplier_id.exists' => 'Supplier tidak ditemukan.',
+                'items.required' => 'Minimal 1 item harus diisi.',
+                'items.*.item_name.required' => 'Nama item wajib diisi.',
+                'items.*.qty.required' => 'Qty item wajib diisi.',
+                'items.*.qty.min' => 'Qty item harus lebih dari 0.',
+                'items.*.unit.required' => 'Unit item wajib dipilih.',
+                'items.*.price.required' => 'Harga item wajib diisi.',
+                'payment_method.required' => 'Metode pembayaran wajib dipilih.',
             ]);
 
-            // Validasi tambahan untuk warehouse_outlet_id dan supplier_id
+            // Validasi tambahan untuk warehouse_outlet_id dan supplier_id (aktif)
             if ($request->warehouse_outlet_id) {
                 $warehouseExists = DB::table('warehouse_outlets')
                     ->where('id', $request->warehouse_outlet_id)
@@ -273,10 +286,11 @@ class RetailFoodController extends Controller
         } catch (\Illuminate\Validation\ValidationException $e) {
             \Log::error('RETAIL_FOOD_STORE: Validasi gagal', [
                 'errors' => $e->errors(),
-                'request_data' => $request->all()
+                'request_data' => $request->except(['invoices'])
             ]);
+            $flat = collect($e->errors())->flatten()->unique()->values()->all();
             return response()->json([
-                'message' => 'Validasi gagal',
+                'message' => 'Validasi gagal: ' . implode(' ', $flat),
                 'errors' => $e->errors()
             ], 422);
         }
