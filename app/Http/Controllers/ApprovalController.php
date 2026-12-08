@@ -761,7 +761,7 @@ class ApprovalController extends Controller
             ], 403);
         }
         
-        // Get pending approval requests that need HRD approval (periode absen berjalan saja)
+        // Pending HRD: jendela periode absen + cuti mendatang (sudah diapprove atasan)
         $period = AttendancePayrollPeriod::forHrdApprovalQueue();
         $approvals = DB::table('approval_requests')
             ->join('users', 'approval_requests.user_id', '=', 'users.id')
@@ -769,7 +769,7 @@ class ApprovalController extends Controller
             ->where('approval_requests.status', 'approved')
             ->where('approval_requests.hrd_status', 'pending');
 
-        HrdApprovalAccess::applyLeaveDateOverlapsPeriod($approvals, $period['start'], $period['end']);
+        HrdApprovalAccess::applyLeaveRelevantToHrdPendingQueue($approvals, $period['start'], $period['end']);
 
         $approvals = $approvals
             ->select([

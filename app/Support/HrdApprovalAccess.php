@@ -99,7 +99,7 @@ class HrdApprovalAccess
             ->where('status', 'approved')
             ->where('hrd_status', 'pending')
             ->where(function ($q) use ($period) {
-                self::applyLeaveDateOverlapsPeriod($q, $period['start'], $period['end']);
+                self::applyLeaveRelevantToHrdPendingQueue($q, $period['start'], $period['end']);
             })
             ->count();
     }
@@ -140,7 +140,7 @@ class HrdApprovalAccess
             ->where('status', 'approved')
             ->where('hrd_status', 'pending')
             ->where(function ($q) use ($start, $end) {
-                self::applyLeaveDateOverlapsPeriod($q, $start, $end);
+                self::applyLeaveRelevantToHrdPendingQueue($q, $start, $end);
             })
             ->selectRaw('COUNT(*) as cnt, MIN(COALESCE(approved_at, created_at)) as oldest_at')
             ->first();
@@ -219,6 +219,22 @@ class HrdApprovalAccess
                     $qq->where($dateFrom, '<=', $start)
                         ->where($dateTo, '>=', $end);
                 });
+        });
+    }
+
+    /**
+     * Antrian HRD pending: overlap jendela periode absen ATAU cuti mendatang
+     * (date_from setelah akhir periode). Cuti lama yang sudah lewat tetap disembunyikan.
+     *
+     * @param  \Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder  $query
+     */
+    public static function applyLeaveRelevantToHrdPendingQueue($query, string $start, string $end, string $table = 'approval_requests'): void
+    {
+        $dateFrom = $table !== '' ? "{$table}.date_from" : 'date_from';
+
+        $query->where(function ($q) use ($start, $end, $dateFrom, $table) {
+            self::applyLeaveDateOverlapsPeriod($q, $start, $end, $table);
+            $q->orWhere($dateFrom, '>', $end);
         });
     }
 
