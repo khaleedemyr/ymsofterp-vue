@@ -733,7 +733,7 @@
                 >
                   <option value="">Pilih jenis izin/cuti</option>
                   <option 
-                    v-for="leaveType in leaveTypes" 
+                    v-for="leaveType in selectableLeaveTypes" 
                     :key="leaveType.id" 
                     :value="leaveType.id"
                   >
@@ -1762,10 +1762,18 @@ const currentCamera = ref('user') // 'user' for front camera, 'environment' for 
 const availableCameras = ref([])
 const cameraError = ref('')
 
+// Hide blocked leave types (e.g. Cuti Khusus) from absent modal dropdown
+const selectableLeaveTypes = computed(() => {
+  return (props.leaveTypes || []).filter((lt) => {
+    const name = String(lt?.name || '').trim().toLowerCase()
+    return name !== 'cuti khusus'
+  })
+})
+
 // Computed property untuk mendapatkan leave type yang dipilih
 const selectedLeaveType = computed(() => {
-  if (!absentForm.value.leave_type_id || !props.leaveTypes) return null
-  return props.leaveTypes.find(lt => lt.id == absentForm.value.leave_type_id)
+  if (!absentForm.value.leave_type_id || !selectableLeaveTypes.value.length) return null
+  return selectableLeaveTypes.value.find(lt => lt.id == absentForm.value.leave_type_id)
 })
 
 // Computed property untuk mengecek apakah leave type adalah public holiday

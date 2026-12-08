@@ -11,6 +11,11 @@ class LeaveType extends Model
 
     protected $table = 'leave_types';
 
+    /** Leave types that employees cannot submit via My Attendance / absent API. */
+    public const BLOCKED_FOR_EMPLOYEE_REQUEST = [
+        'Cuti Khusus',
+    ];
+
     protected $fillable = [
         'name',
         'max_days',
@@ -31,5 +36,18 @@ class LeaveType extends Model
     public function scopeActive($query)
     {
         return $query->where('is_active', true);
+    }
+
+    /**
+     * Leave types selectable when submitting an absent/leave request.
+     */
+    public function scopeSelectableForEmployeeRequest($query)
+    {
+        return $query->whereNotIn('name', self::BLOCKED_FOR_EMPLOYEE_REQUEST);
+    }
+
+    public function isBlockedForEmployeeRequest(): bool
+    {
+        return in_array($this->name, self::BLOCKED_FOR_EMPLOYEE_REQUEST, true);
     }
 }

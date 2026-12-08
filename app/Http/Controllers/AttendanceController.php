@@ -129,8 +129,9 @@ class AttendanceController extends Controller
         // Get user's leave requests (for cancel functionality)
         $userLeaveRequests = $this->getUserLeaveRequests($user->id, $startDate, $endDate);
         
-        // Get active leave types
+        // Get active leave types (Cuti Khusus hidden from employee request)
         $leaveTypes = LeaveType::active()
+            ->selectableForEmployeeRequest()
             ->select('id', 'name', 'max_days', 'requires_document', 'description')
             ->orderBy('name')
             ->get();
@@ -829,6 +830,13 @@ class AttendanceController extends Controller
             
             // Get leave type information
             $leaveType = LeaveType::findOrFail($request->leave_type_id);
+
+            if ($leaveType->isBlockedForEmployeeRequest()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Jenis cuti "'.$leaveType->name.'" tidak dapat diajukan. Silakan pilih jenis izin/cuti lain.',
+                ], 422);
+            }
             
             // Validate document requirement
             $hasDocument = $request->hasFile('document') || $request->hasFile('documents');
@@ -1919,8 +1927,9 @@ private function getCorrectionRequests($userId, $startDate, $endDate)
         // Get user's leave requests
         $userLeaveRequests = $this->getUserLeaveRequests($user->id, $startDate, $endDate);
         
-        // Get active leave types
+        // Get active leave types (Cuti Khusus hidden from employee request)
         $leaveTypes = LeaveType::active()
+            ->selectableForEmployeeRequest()
             ->select('id', 'name', 'max_days', 'requires_document', 'description')
             ->orderBy('name')
             ->get();
