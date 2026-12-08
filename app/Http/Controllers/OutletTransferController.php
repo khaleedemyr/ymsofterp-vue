@@ -20,6 +20,9 @@ class OutletTransferController extends Controller
     /** Item category yang boleh di Outlet Transfer: 7 Meat-Beef PCS, 14 Main Kitchen */
     private const ALLOWED_CATEGORY_IDS = [7, 14];
 
+    /** Sub-category tambahan: 121 Bakery & Pastry (di bawah Perishable) */
+    private const ALLOWED_SUB_CATEGORY_IDS = [121];
+
     public function validateSerialForTransfer(Request $request)
     {
         $request->validate([
@@ -43,7 +46,7 @@ class OutletTransferController extends Controller
                 's.source_type', 's.source_qty', 's.generated_qty_unit',
                 's.is_out', 's.is_received', 's.is_transferred',
                 's.out_outlet_id', 's.out_warehouse_outlet_id',
-                'i.name as item_name', 'i.sku', 'i.category_id',
+                'i.name as item_name', 'i.sku', 'i.category_id', 'i.sub_category_id',
                 'i.small_unit_id', 'i.medium_unit_id', 'i.large_unit_id',
                 'i.small_conversion_qty', 'i.medium_conversion_qty',
                 'u.name as unit_name',
@@ -55,10 +58,13 @@ class OutletTransferController extends Controller
             return response()->json(['valid' => false, 'message' => 'Nomor seri tidak ditemukan.']);
         }
 
-        if (!in_array((int) ($serial->category_id ?? 0), self::ALLOWED_CATEGORY_IDS, true)) {
+        if (! $this->isOutletTransferAllowedItemCategory(
+            (int) ($serial->category_id ?? 0),
+            (int) ($serial->sub_category_id ?? 0),
+        )) {
             return response()->json([
                 'valid' => false,
-                'message' => 'Item serial ini tidak boleh di Outlet Transfer. Hanya kategori Meat - Beef PCS (7) atau Main Kitchen (14).',
+                'message' => 'Item serial ini tidak boleh di Outlet Transfer. Hanya kategori Meat - Beef PCS, Main Kitchen, atau Bakery & Pastry.',
             ]);
         }
 
@@ -2692,6 +2698,16 @@ class OutletTransferController extends Controller
      * @param  array<int, mixed>  $itemIds
      * @param  array<int, mixed>  $serialItemIds
      */
+    private function isOutletTransferAllowedItemCategory(int $categoryId, int $subCategoryId = 0): bool
+    {
+        if (in_array($categoryId, self::ALLOWED_CATEGORY_IDS, true)) {
+            return true;
+        }
+
+        return $subCategoryId > 0
+            && in_array($subCategoryId, self::ALLOWED_SUB_CATEGORY_IDS, true);
+    }
+
     private function assertOutletTransferAllowedCategories(array $itemIds = [], array $serialItemIds = []): void
     {
         $ids = array_values(array_unique(array_filter(array_map(
@@ -2703,25 +2719,33 @@ class OutletTransferController extends Controller
             return;
         }
 
+        // Valid = category 7/14 ATAU sub_category Bakery & Pastry (121)
         $invalid = DB::table('items')
             ->whereIn('id', $ids)
             ->where(function ($q) {
-                $q->whereNull('category_id')
-                    ->orWhereNotIn('category_id', self::ALLOWED_CATEGORY_IDS);
+                $q->where(function ($inner) {
+                    $inner->whereNull('category_id')
+                        ->orWhereNotIn('category_id', self::ALLOWED_CATEGORY_IDS);
+                })->where(function ($inner) {
+                    $inner->whereNull('sub_category_id')
+                        ->orWhereNotIn('sub_category_id', self::ALLOWED_SUB_CATEGORY_IDS);
+                });
             })
             ->orderBy('name')
-            ->get(['id', 'name', 'category_id']);
+            ->get(['id', 'name', 'category_id', 'sub_category_id']);
 
         if ($invalid->isEmpty()) {
             return;
         }
 
         $names = $invalid->map(function ($row) {
-            return ($row->name ?? ('Item #'.$row->id)).' (category_id='.($row->category_id ?? 'null').')';
+            return ($row->name ?? ('Item #'.$row->id))
+                .' (category_id='.($row->category_id ?? 'null')
+                .', sub_category_id='.($row->sub_category_id ?? 'null').')';
         })->implode(', ');
 
         throw new \Exception(
-            'Outlet Transfer hanya boleh item kategori Meat - Beef PCS (7) atau Main Kitchen (14). Item tidak valid: '.$names
+            'Outlet Transfer hanya boleh item kategori Meat - Beef PCS, Main Kitchen, atau Bakery & Pastry. Item tidak valid: '.$names
         );
     }
 } 

@@ -50,12 +50,32 @@ class ItemController extends Controller
 
         $master = $item instanceof Item ? $item : DB::table('items')->where('id', $itemId)->first();
 
-        return FloorOrderItemPriceResolver::resolveMediumUnitPrice(
+        return FloorOrderItemPriceResolver::resolveFloorOrderUnitPrice(
             $itemId,
             $regionId,
             $outletId,
             $master,
         );
+    }
+
+    /**
+     * Unit label untuk autocomplete/schedule FO (Pack bila medium=Repack).
+     */
+    private function floorOrderUnitLabelForItem($item): string
+    {
+        $itemId = (int) ($item->id ?? $item['id'] ?? 0);
+        if ($itemId <= 0) {
+            return '-';
+        }
+
+        $master = $item instanceof Item ? $item : DB::table('items')->where('id', $itemId)->first();
+        if (! $master) {
+            return '-';
+        }
+
+        $name = FloorOrderItemPriceResolver::floorOrderUnitName($master);
+
+        return $name !== '' ? $name : '-';
     }
 
     private function buildItemPriceRow(Item $item, array $price): array
@@ -1755,10 +1775,12 @@ class ItemController extends Controller
             ->map(function ($item) use ($region_id, $outlet_id) {
                 $regionId = $region_id ? (int) $region_id : null;
                 $roundedPrice = $this->floorOrderPriceForItem($item, $regionId, $outlet_id ? (string) $outlet_id : null);
+                $foUnit = $this->floorOrderUnitLabelForItem($item);
 
                 return array_merge($item->toArray(), [
                     'category_name' => $item->category ? $item->category->name : '-',
-                    'unit_medium_name' => $item->mediumUnit ? $item->mediumUnit->name : '-',
+                    // unit_medium_name dipakai Form RO sebagai unit pesanan
+                    'unit_medium_name' => $foUnit,
                     'unit_medium' => $item->mediumUnit ? $item->mediumUnit->name : '-',
                     'unit_small' => $item->smallUnit ? $item->smallUnit->name : '-',
                     'unit_large' => $item->largeUnit ? $item->largeUnit->name : '-',
@@ -1818,10 +1840,11 @@ class ItemController extends Controller
             ->map(function ($item) use ($region_id, $outlet_id) {
                 $regionId = $region_id ? (int) $region_id : null;
                 $roundedPrice = $this->floorOrderPriceForItem($item, $regionId, $outlet_id ? (string) $outlet_id : null);
+                $foUnit = $this->floorOrderUnitLabelForItem($item);
 
                 return array_merge($item->toArray(), [
                     'category_name' => $item->category ? $item->category->name : '-',
-                    'unit_medium_name' => $item->mediumUnit ? $item->mediumUnit->name : '-',
+                    'unit_medium_name' => $foUnit,
                     'price' => $roundedPrice,
                 ]);
             });
@@ -2159,6 +2182,7 @@ class ItemController extends Controller
         $restrictCategories = $request->boolean('restrict_categories')
             || $request->input('for') === 'outlet_transfer';
         $allowedCategoryIds = [7, 14]; // Meat - Beef PCS, Main Kitchen
+        $allowedSubCategoryIds = [121]; // Bakery & Pastry
 
         $itemsQuery = \DB::table('item_availabilities')
             ->join('items', 'item_availabilities.item_id', '=', 'items.id')
@@ -2187,7 +2211,10 @@ class ItemController extends Controller
             });
 
         if ($restrictCategories) {
-            $itemsQuery->whereIn('items.category_id', $allowedCategoryIds);
+            $itemsQuery->where(function ($query) use ($allowedCategoryIds, $allowedSubCategoryIds) {
+                $query->whereIn('items.category_id', $allowedCategoryIds)
+                    ->orWhereIn('items.sub_category_id', $allowedSubCategoryIds);
+            });
         }
 
         $items = $itemsQuery
@@ -2464,6 +2491,7 @@ class ItemController extends Controller
             $unit_small = DB::table('units')->where('id', $item->small_unit_id)->value('name');
             $unit_medium = DB::table('units')->where('id', $item->medium_unit_id)->value('name');
             $unit_large = DB::table('units')->where('id', $item->large_unit_id)->value('name');
+            $foUnit = $this->floorOrderUnitLabelForItem($item);
             
             return [
                 'id' => $item->id,
@@ -2477,7 +2505,7 @@ class ItemController extends Controller
                 'unit_id' => $item->unit_id,
                 'unit_small' => $unit_small,
                 'unit_medium' => $unit_medium,
-                'unit_medium_name' => $unit_medium, // Untuk konsistensi dengan RO utama
+                'unit_medium_name' => $foUnit, // Unit pesanan RO (Pack bila medium=Repack)
                 'unit_large' => $unit_large,
                 'small_unit_id' => $item->small_unit_id,
                 'medium_unit_id' => $item->medium_unit_id,
@@ -2549,6 +2577,7 @@ class ItemController extends Controller
                     $regionId ? (int) $regionId : null,
                     $outletId ? (string) $outletId : null,
                 );
+                $foUnit = $this->floorOrderUnitLabelForItem($item);
 
                 return [
                     'id' => $item->id,
@@ -2557,13 +2586,15 @@ class ItemController extends Controller
                     'category_id' => $item->category_id,
                     'category_name' => $item->category?->name,
                     'price' => $roundedPrice,
-                    'unit' => $item->mediumUnit?->name
-                        ?? $item->smallUnit?->name
-                        ?? $item->largeUnit?->name
-                        ?? '-',
+                    'unit' => $foUnit !== '-'
+                        ? $foUnit
+                        : ($item->mediumUnit?->name
+                            ?? $item->smallUnit?->name
+                            ?? $item->largeUnit?->name
+                            ?? '-'),
                     'unit_small' => $item->smallUnit?->name,
                     'unit_medium' => $item->mediumUnit?->name,
-                    'unit_medium_name' => $item->mediumUnit?->name,
+                    'unit_medium_name' => $foUnit,
                     'unit_large' => $item->largeUnit?->name,
                     'small_unit_id' => $item->small_unit_id,
                     'medium_unit_id' => $item->medium_unit_id,

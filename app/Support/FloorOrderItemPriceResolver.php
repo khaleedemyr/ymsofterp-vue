@@ -7,8 +7,12 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Harga jual RO per satuan medium (unit pesanan standar).
+ * Harga jual RO per satuan pesanan standar.
  * item_prices menyimpan harga per satuan large; mode auto = Food GR pusat +12%.
+ *
+ * Default order unit = medium (Pack/Pcs). Pengecualian: bila medium = Repack
+ * dan large berbeda (mis. Gram > Repack > Pack), RO memakai large (Pack)
+ * supaya qty Pack tidak tertempel harga Repack.
  */
 final class FloorOrderItemPriceResolver
 {
@@ -27,6 +31,65 @@ final class FloorOrderItemPriceResolver
         $priceLarge = self::resolvePriceLarge($itemId, $priceRow);
 
         return self::roundUpToHundred(self::largeToMediumPrice($priceLarge, $item));
+    }
+
+    /**
+     * Unit yang dipakai baris RO non-supplier + harga search FO.
+     *
+     * @param  array<int,string>|null  $unitNameById
+     */
+    public static function floorOrderUnitName(object $item, ?array $unitNameById = null): string
+    {
+        $smallId = $item->small_unit_id ?? null;
+        $mediumId = $item->medium_unit_id ?? null;
+        $largeId = $item->large_unit_id ?? null;
+
+        if ($unitNameById === null) {
+            $ids = array_values(array_filter([$smallId, $mediumId, $largeId]));
+            $unitNameById = $ids === []
+                ? []
+                : DB::table('units')->whereIn('id', $ids)->pluck('name', 'id')->all();
+        }
+
+        $mediumName = trim((string) ($unitNameById[$mediumId] ?? ''));
+        $largeName = trim((string) ($unitNameById[$largeId] ?? ''));
+
+        // Repack adalah satuan internal; outlet order Pack (large).
+        if ($mediumName !== '' && strcasecmp($mediumName, 'Repack') === 0
+            && $largeName !== '' && strcasecmp($largeName, $mediumName) !== 0) {
+            return $largeName;
+        }
+
+        if ($mediumName !== '') {
+            return $mediumName;
+        }
+
+        return $largeName !== '' ? $largeName : '';
+    }
+
+    /**
+     * Harga RO untuk unit hasil floorOrderUnitName (bukan selalu medium mentah).
+     *
+     * @param  array<int,string>|null  $unitNameById
+     */
+    public static function resolveFloorOrderUnitPrice(
+        int $itemId,
+        ?int $regionId = null,
+        ?string $outletId = null,
+        ?object $itemMaster = null,
+        ?array $unitNameById = null,
+    ): float {
+        $item = $itemMaster ?? DB::table('items')->where('id', $itemId)->first();
+        if (! $item) {
+            return 0.0;
+        }
+
+        $unitName = self::floorOrderUnitName($item, $unitNameById);
+        if ($unitName === '') {
+            return self::resolveMediumUnitPrice($itemId, $regionId, $outletId, $item);
+        }
+
+        return self::resolveLineUnitPrice($itemId, $unitName, $regionId, $outletId, $item);
     }
 
     /**
@@ -206,8 +269,10 @@ final class FloorOrderItemPriceResolver
     }
 
     /**
-     * Harga aman untuk baris FO non-supplier: selalu medium + guard UoM.
+     * Harga aman untuk baris FO non-supplier: unit pesanan standar + guard UoM.
      * Tidak pernah memakai harga client mentah.
+     *
+     * @param  array<int,string>|null  $unitNameById
      */
     public static function sanitizeNonSupplierLinePrice(
         int $itemId,
@@ -223,16 +288,20 @@ final class FloorOrderItemPriceResolver
             return 0.0;
         }
 
-        // RO Utama/Tambahan/Khusus order per medium — abaikan label unit client (Recipe/Pack).
-        $price = self::resolveMediumUnitPrice($itemId, $regionId, $outletId, $item);
+        $orderUnit = self::floorOrderUnitName($item, $unitNameById);
+        // RO Utama/Tambahan/Khusus: kunci ke unit pesanan standar (biasanya medium;
+        // Pack bila medium=Repack). Abaikan label unit client yang salah.
+        $price = self::resolveFloorOrderUnitPrice($itemId, $regionId, $outletId, $item, $unitNameById);
         if ($price <= 0 && $clientPrice > 0) {
             $price = $clientPrice;
         }
 
+        $unitForGuard = $orderUnit !== '' ? $orderUnit : $unitName;
+
         return self::guardAgainstLargePriceOnMediumUnit(
             $price,
             $itemId,
-            $unitName,
+            $unitForGuard,
             $regionId,
             $outletId,
             $item,

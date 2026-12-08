@@ -123,8 +123,8 @@ class FoodFloorOrderController extends Controller
         $regionId = DB::table('tbl_data_outlet')->where('id_outlet', $outletId)->value('region_id');
         $regionId = $regionId ? (int) $regionId : null;
         $outletKey = $outletId ? (string) $outletId : null;
-        // RO Utama/Tambahan/Khusus selalu order per satuan medium (Pack/Pcs), bukan Recipe/large.
-        $forceMedium = ! in_array((string) $foMode, ['RO Supplier'], true);
+        // RO Utama/Tambahan/Khusus: kunci ke unit pesanan standar (bukan Recipe mentah).
+        $forceStandardUnit = ! in_array((string) $foMode, ['RO Supplier'], true);
 
         $itemIds = collect($items)
             ->pluck('item_id')
@@ -155,11 +155,11 @@ class FoodFloorOrderController extends Controller
             $master = $masters->get($itemId);
             $unitName = isset($item['unit']) ? trim((string) $item['unit']) : '';
 
-            if ($forceMedium && $master) {
-                $mediumName = trim((string) ($unitNameById[$master->medium_unit_id] ?? ''));
-                if ($mediumName !== '') {
-                    $item['unit'] = $mediumName;
-                    $unitName = $mediumName;
+            if ($forceStandardUnit && $master) {
+                $orderUnit = FloorOrderItemPriceResolver::floorOrderUnitName($master, $unitNameById);
+                if ($orderUnit !== '') {
+                    $item['unit'] = $orderUnit;
+                    $unitName = $orderUnit;
                 }
                 $price = FloorOrderItemPriceResolver::sanitizeNonSupplierLinePrice(
                     $itemId,
@@ -318,7 +318,7 @@ class FoodFloorOrderController extends Controller
         $regionId = $header && $header->region_id ? (int) $header->region_id : null;
         $outletId = $header && $header->id_outlet ? (string) $header->id_outlet : null;
         $foMode = $header->fo_mode ?? null;
-        $forceMedium = ! in_array((string) $foMode, ['RO Supplier'], true);
+        $forceStandardUnit = ! in_array((string) $foMode, ['RO Supplier'], true);
 
         $itemIds = collect($processedItems)
             ->pluck('item_id')
@@ -343,12 +343,12 @@ class FoodFloorOrderController extends Controller
             $qty = (float) ($item['qty'] ?? 0);
             $unitName = isset($item['unit']) ? trim((string) $item['unit']) : '';
 
-            if ($forceMedium && $masterItem) {
-                $mediumName = trim((string) ($unitNameById[$masterItem->medium_unit_id] ?? ''));
-                if ($mediumName !== '') {
-                    $unitName = $mediumName;
+            if ($forceStandardUnit && $masterItem) {
+                $orderUnit = FloorOrderItemPriceResolver::floorOrderUnitName($masterItem, $unitNameById);
+                if ($orderUnit !== '') {
+                    $unitName = $orderUnit;
                 }
-                // Kunci: selalu harga medium + guard UoM. Jangan percaya harga client.
+                // Kunci: unit pesanan standar + harga sesuai UoM. Jangan percaya harga client.
                 $price = FloorOrderItemPriceResolver::sanitizeNonSupplierLinePrice(
                     $itemId,
                     $unitName !== '' ? $unitName : null,

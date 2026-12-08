@@ -242,7 +242,7 @@ final class FloorOrderPriceAuditor
 
         $regionId = $header->region_id ? (int) $header->region_id : null;
         $outletId = $header->id_outlet ? (string) $header->id_outlet : null;
-        $forceMedium = ! in_array((string) ($header->fo_mode ?? ''), ['RO Supplier'], true);
+        $forceStandardUnit = ! in_array((string) ($header->fo_mode ?? ''), ['RO Supplier'], true);
         $fixes = [];
 
         foreach ($rows as $row) {
@@ -250,9 +250,9 @@ final class FloorOrderPriceAuditor
             $unitName = (string) ($row->unit ?? '');
             $item = $this->items[$itemId] ?? null;
 
-            if ($forceMedium && $item) {
-                $mediumName = trim((string) ($this->unitNameById[$item->medium_unit_id] ?? ''));
-                $unitForPrice = $mediumName !== '' ? $mediumName : $unitName;
+            if ($forceStandardUnit && $item) {
+                $orderUnit = FloorOrderItemPriceResolver::floorOrderUnitName($item, $this->unitNameById);
+                $unitForPrice = $orderUnit !== '' ? $orderUnit : $unitName;
                 $expected = FloorOrderItemPriceResolver::sanitizeNonSupplierLinePrice(
                     $itemId,
                     $unitForPrice !== '' ? $unitForPrice : null,
@@ -262,10 +262,10 @@ final class FloorOrderPriceAuditor
                     $this->unitNameById,
                     (float) $row->price,
                 );
-                // Rapikan label unit ke medium jika masih Recipe/large tertempel.
-                if ($mediumName !== '' && strtolower(trim($unitName)) !== strtolower($mediumName)) {
+                // Rapikan label unit ke unit pesanan standar (Pack bila medium=Repack).
+                if ($orderUnit !== '' && strtolower(trim($unitName)) !== strtolower($orderUnit)) {
                     DB::table('food_floor_order_items')->where('id', $row->id)->update([
-                        'unit' => $mediumName,
+                        'unit' => $orderUnit,
                         'updated_at' => now(),
                     ]);
                 }
