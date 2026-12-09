@@ -179,6 +179,7 @@ const menuGroups = [
             { name: () => t('sidebar.menus.warehouse_outlet'), icon: 'fa-solid fa-store', route: '/warehouse-outlets', code: 'warehouse_outlets' },
             { name: () => t('sidebar.menus.warehouse_division'), icon: 'fa-solid fa-sitemap', route: '/warehouse-divisions', code: 'warehouse_divisions' },
             { name: () => t('sidebar.menus.outlets'), icon: 'fa-solid fa-store', route: '/outlets', code: 'outlets' },
+            { name: () => t('sidebar.menus.pos_sync_api_keys'), icon: 'fa-solid fa-key', route: '/outlets/pos-sync-keys', code: 'outlets' },
             { name: () => t('sidebar.menus.customers'), icon: 'fa-solid fa-users', route: '/customers', code: 'customers' },
             { name: () => t('sidebar.menus.suppliers'), icon: 'fa-solid fa-truck', route: '/suppliers', code: 'suppliers' },
             { name: () => t('sidebar.menus.regions'), icon: 'fa-solid fa-globe-asia', route: '/regions', code: 'regions' },
@@ -262,6 +263,7 @@ const menuGroups = [
             { name: () => t('sidebar.menus.report_man_power_outlet'), icon: 'fa-solid fa-users-gear', route: '/man-power-outlet', code: 'man_power_outlet_report' },
             { name: () => t('sidebar.menus.job_vacancy'), icon: 'fa-solid fa-briefcase', route: '/admin/job-vacancy', code: 'job_vacancy' },
             { name: () => t('sidebar.menus.master_data_outlet'), icon: 'fa-solid fa-store', route: '/outlets', code: 'master-data-outlet' },
+            { name: () => t('sidebar.menus.pos_sync_api_keys'), icon: 'fa-solid fa-key', route: '/outlets/pos-sync-keys', code: 'master-data-outlet' },
             { name: () => t('sidebar.menus.master_jam_kerja'), icon: 'fa-solid fa-clock', route: '/shifts', code: 'shift_view' },
             { name: () => t('sidebar.menus.input_shift_mingguan'), icon: 'fa-solid fa-calendar-days', route: '/user-shifts', code: 'user_shift_view' },
             { name: () => t('sidebar.menus.kalender_jadwal_shift'), icon: 'fa-solid fa-calendar-week', route: '/user-shifts/calendar', code: 'user_shift_calendar_view' },
@@ -745,7 +747,6 @@ const menuGroups = [
            // { name: () => t('sidebar.menus.member_reports'), icon: 'fa-solid fa-file-lines', route: '/crm/member-reports', code: 'crm_reports' },   
             { name: () => t('sidebar.menus.inject_point_manual'), icon: 'fa-solid fa-syringe', route: '/manual-point', code: 'manual_point' },
             { name: () => t('sidebar.menus.member_apps_settings'), icon: 'fa-solid fa-mobile-screen-button', route: '/admin/member-apps-settings', code: 'member_apps_settings' },
-            { name: () => t('sidebar.menus.pos_sync_api_keys'), icon: 'fa-solid fa-key', route: '/admin/pos-outlet-sync-keys', code: 'member_apps_settings' },
         ],
     },
        

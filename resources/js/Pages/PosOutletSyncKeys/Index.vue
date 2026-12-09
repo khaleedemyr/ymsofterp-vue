@@ -3,6 +3,11 @@
     <div class="w-full py-8 px-4 md:px-6">
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
         <div>
+          <div class="text-sm text-gray-500 mb-1">
+            <a href="/outlets" class="text-blue-600 hover:underline">Outlets</a>
+            <span class="mx-1">/</span>
+            <span>POS Sync API Keys</span>
+          </div>
           <h1 class="text-2xl font-bold text-gray-800 flex items-center gap-2">
             <i class="fa-solid fa-key text-amber-500"></i> POS Sync API Keys
           </h1>
@@ -12,6 +17,12 @@
             field <code class="bg-gray-100 px-1 rounded">posSyncApiKey</code>, baru aktifkan.
           </p>
         </div>
+        <a
+          href="/outlets"
+          class="px-4 py-2 border border-gray-300 rounded-lg text-sm font-semibold text-gray-700 hover:bg-gray-50 inline-flex items-center gap-2"
+        >
+          <i class="fa-solid fa-arrow-left"></i> Kembali ke Outlets
+        </a>
       </div>
 
       <div
@@ -186,7 +197,7 @@ watch(
 
 function applySearch() {
   router.get(
-    '/admin/pos-outlet-sync-keys',
+    '/outlets/pos-sync-keys',
     { search: search.value || undefined },
     { preserveState: true, replace: true }
   );
@@ -221,7 +232,7 @@ function generateKey(row) {
   }
   busyKode.value = row.kode_outlet;
   router.post(
-    '/admin/pos-outlet-sync-keys/generate',
+    '/outlets/pos-sync-keys/generate',
     { kode_outlet: row.kode_outlet },
     {
       preserveScroll: true,
@@ -243,7 +254,7 @@ function toggleEnabled(row, enabled) {
   }
   busyKode.value = row.kode_outlet;
   router.post(
-    '/admin/pos-outlet-sync-keys/toggle',
+    '/outlets/pos-sync-keys/toggle',
     { kode_outlet: row.kode_outlet, enabled },
     {
       preserveScroll: true,

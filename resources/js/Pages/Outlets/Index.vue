@@ -285,6 +285,12 @@ async function downloadOutletQr(outlet) {
           <i class="fa-solid fa-store text-blue-500"></i> Master Data Outlet
         </h1>
         <div class="flex gap-2">
+          <a
+            href="/outlets/pos-sync-keys"
+            class="bg-amber-500 text-white px-3 py-2 rounded-lg shadow hover:bg-amber-600 transition-all font-semibold text-sm inline-flex items-center gap-2"
+          >
+            <i class="fa-solid fa-key"></i> POS Sync API Keys
+          </a>
           <button @click="debugDatabase" class="bg-gray-500 text-white px-3 py-2 rounded-lg shadow hover:bg-gray-600 transition-all font-semibold text-sm">
             Debug DB
           </button>

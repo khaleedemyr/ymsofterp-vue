@@ -925,6 +925,9 @@ Route::get('/test-approvers', [\App\Http\Controllers\PurchaseOrderOpsController:
 
     // Outlet routes
     Route::get('/outlets', [OutletController::class, 'index'])->name('outlets.index');
+    Route::get('/outlets/pos-sync-keys', [App\Http\Controllers\PosOutletSyncKeyController::class, 'index'])->name('pos-outlet-sync-keys.index');
+    Route::post('/outlets/pos-sync-keys/generate', [App\Http\Controllers\PosOutletSyncKeyController::class, 'generate'])->name('pos-outlet-sync-keys.generate');
+    Route::post('/outlets/pos-sync-keys/toggle', [App\Http\Controllers\PosOutletSyncKeyController::class, 'toggle'])->name('pos-outlet-sync-keys.toggle');
     Route::get('/api/outlets', [\App\Http\Controllers\OutletController::class, 'apiList'])->name('outlets.list');
     Route::get('/api/outlets/report', [\App\Http\Controllers\Report\ReportHelperController::class, 'apiOutlets'])->middleware(['auth']);
     Route::get('/api/regions', [\App\Http\Controllers\Report\ReportHelperController::class, 'apiRegions'])->middleware(['auth']);
@@ -3966,13 +3969,6 @@ Route::middleware(['auth'])->prefix('asset-management')->name('asset-management.
     Route::get('reports/transfer-history', [App\Http\Controllers\AssetManagement\AssetReportController::class, 'transferHistory'])->name('reports.transfer-history');
     Route::get('reports/depreciation', [App\Http\Controllers\AssetManagement\AssetReportController::class, 'depreciation'])->name('reports.depreciation');
     Route::get('reports/asset-value', [App\Http\Controllers\AssetManagement\AssetReportController::class, 'assetValue'])->name('reports.asset-value');
-});
-
-// POS Sync API Keys (per-outlet)
-Route::middleware(['auth'])->prefix('admin')->group(function () {
-    Route::get('/pos-outlet-sync-keys', [App\Http\Controllers\PosOutletSyncKeyController::class, 'index'])->name('pos-outlet-sync-keys.index');
-    Route::post('/pos-outlet-sync-keys/generate', [App\Http\Controllers\PosOutletSyncKeyController::class, 'generate'])->name('pos-outlet-sync-keys.generate');
-    Route::post('/pos-outlet-sync-keys/toggle', [App\Http\Controllers\PosOutletSyncKeyController::class, 'toggle'])->name('pos-outlet-sync-keys.toggle');
 });
 
 // Member Apps Settings routes
