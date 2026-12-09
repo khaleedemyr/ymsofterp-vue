@@ -332,6 +332,7 @@ export default {
     "member_reports": "Member Reports",
     "inject_point_manual": "Inject Point Manual",
     "member_apps_settings": "Member Apps Settings",
+    "pos_sync_api_keys": "POS Sync API Keys",
     "kategori_training": "Kategori Training",
     "training": "Training",
     "quiz": "Quiz",

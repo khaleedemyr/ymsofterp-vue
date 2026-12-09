@@ -50,8 +50,25 @@ class PosOrderController extends Controller
 
             Log::info('POS Order Sync Request', [
                 'order_id' => $orderData['id'] ?? null,
-                'kode_outlet' => $kodeOutlet
+                'kode_outlet' => $kodeOutlet,
+                'ip' => $request->ip(),
+                'user_agent' => substr((string) $request->userAgent(), 0, 200),
             ]);
+
+            $safetyError = $this->rejectUnsafeOrderPayload($orderData, $kodeOutlet);
+            if ($safetyError !== null) {
+                Log::warning('POS Order Sync rejected by safety guard', [
+                    'order_id' => $orderData['id'] ?? null,
+                    'kode_outlet' => $kodeOutlet,
+                    'ip' => $request->ip(),
+                    'reason' => $safetyError,
+                ]);
+
+                return response()->json([
+                    'success' => false,
+                    'message' => $safetyError,
+                ], 422);
+            }
 
             DB::beginTransaction();
 
@@ -1511,5 +1528,36 @@ class PosOrderController extends Controller
                 'message' => 'Failed to void order: ' . $e->getMessage()
             ], 500);
         }
+    }
+
+    /**
+     * Block synthetic / probe payloads that should never enter production sales.
+     */
+    private function rejectUnsafeOrderPayload(array $orderData, string $kodeOutlet): ?string
+    {
+        $id = strtoupper(trim((string) ($orderData['id'] ?? '')));
+        $nomor = strtoupper(trim((string) ($orderData['nomor'] ?? '')));
+        $paidNumber = trim((string) ($orderData['paid_number'] ?? ''));
+        $status = strtolower(trim((string) ($orderData['status'] ?? 'paid')));
+        $grandTotal = (float) ($orderData['grand_total'] ?? 0);
+        $total = (float) ($orderData['total'] ?? 0);
+        $items = is_array($orderData['items'] ?? null) ? $orderData['items'] : [];
+
+        foreach ([$id, $nomor] as $token) {
+            if ($token !== '' && preg_match('/^(PROBE|TEST|HACK|DUMMY|FAKE)([-_]|$)/', $token)) {
+                return 'Order id/nomor blocked (probe/test pattern)';
+            }
+        }
+
+        // Paid money without bill number + without lines = classic injected probe
+        if ($status === 'paid' && ($grandTotal > 0 || $total > 0) && $paidNumber === '' && count($items) === 0) {
+            return 'Paid order without paid_number and without items is not allowed';
+        }
+
+        if ($kodeOutlet === '') {
+            return 'kode_outlet is required';
+        }
+
+        return null;
     }
 }

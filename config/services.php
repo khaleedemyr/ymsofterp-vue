@@ -102,4 +102,13 @@ return [
         'preview_key' => (string) env('JUSTUS_KUNEST_PREVIEW_KEY', ''),
     ],
 
+    /*
+    | POS → ERP sync auth is primarily per-outlet (pos_outlet_sync_keys).
+    | POS_SYNC_API_KEY is an optional master fallback for tooling / emergency.
+    | Per-outlet keys live in ERP UI "POS Sync API Keys" and setup.json posSyncApiKey.
+    */
+    'pos_sync' => [
+        'api_key' => (string) env('POS_SYNC_API_KEY', ''),
+    ],
+
 ];

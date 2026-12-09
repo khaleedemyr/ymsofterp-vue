@@ -745,6 +745,7 @@ const menuGroups = [
            // { name: () => t('sidebar.menus.member_reports'), icon: 'fa-solid fa-file-lines', route: '/crm/member-reports', code: 'crm_reports' },   
             { name: () => t('sidebar.menus.inject_point_manual'), icon: 'fa-solid fa-syringe', route: '/manual-point', code: 'manual_point' },
             { name: () => t('sidebar.menus.member_apps_settings'), icon: 'fa-solid fa-mobile-screen-button', route: '/admin/member-apps-settings', code: 'member_apps_settings' },
+            { name: () => t('sidebar.menus.pos_sync_api_keys'), icon: 'fa-solid fa-key', route: '/admin/pos-outlet-sync-keys', code: 'member_apps_settings' },
         ],
     },
        

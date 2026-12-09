@@ -332,6 +332,7 @@ export default {
     "member_reports": "Member Reports",
     "inject_point_manual": "Injeksi Poin Manual",
     "member_apps_settings": "Pengaturan Aplikasi Member",
+    "pos_sync_api_keys": "POS Sync API Keys",
     "kategori_training": "Kategori Pelatihan",
     "training": "Pelatihan",
     "quiz": "Kuis",

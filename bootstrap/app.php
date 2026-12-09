@@ -25,6 +25,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // Register Approval App middleware alias
         $middleware->alias([
             'approval.app.auth' => \App\Http\Middleware\ApprovalAppAuth::class,
+            'pos.sync.key' => \App\Http\Middleware\PosSyncApiKey::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

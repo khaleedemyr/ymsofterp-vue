@@ -3968,6 +3968,13 @@ Route::middleware(['auth'])->prefix('asset-management')->name('asset-management.
     Route::get('reports/asset-value', [App\Http\Controllers\AssetManagement\AssetReportController::class, 'assetValue'])->name('reports.asset-value');
 });
 
+// POS Sync API Keys (per-outlet)
+Route::middleware(['auth'])->prefix('admin')->group(function () {
+    Route::get('/pos-outlet-sync-keys', [App\Http\Controllers\PosOutletSyncKeyController::class, 'index'])->name('pos-outlet-sync-keys.index');
+    Route::post('/pos-outlet-sync-keys/generate', [App\Http\Controllers\PosOutletSyncKeyController::class, 'generate'])->name('pos-outlet-sync-keys.generate');
+    Route::post('/pos-outlet-sync-keys/toggle', [App\Http\Controllers\PosOutletSyncKeyController::class, 'toggle'])->name('pos-outlet-sync-keys.toggle');
+});
+
 // Member Apps Settings routes
 Route::middleware(['auth'])->prefix('admin')->group(function () {
     Route::get('/member-apps-settings', [App\Http\Controllers\MemberAppsSettingsController::class, 'index'])->name('member-apps-settings.index');

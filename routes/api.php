@@ -1806,28 +1806,28 @@ Route::prefix('mobile/member')->group(function () {
     Route::get('/rewards/brands', [\App\Http\Controllers\Mobile\Member\RewardController::class, 'getBrandsForRewards'])->name('api.mobile.member.rewards.brands');
     Route::get('/rewards/brands/{brandId}/outlets', [\App\Http\Controllers\Mobile\Member\RewardController::class, 'getBrandOutletsWithRewards'])->name('api.mobile.member.rewards.brand-outlets');
     Route::post('/rewards/challenge/{challengeId}/claim', [\App\Http\Controllers\Mobile\Member\RewardController::class, 'claimChallengeReward'])->name('api.mobile.member.rewards.claim-challenge')->middleware('auth:sanctum');
-    // Serial code validation and redemption (for POS)
+    // Serial code validation (read) — still open for POS lookup before key rollout
     Route::post('/rewards/validate-serial', [\App\Http\Controllers\Mobile\Member\RewardController::class, 'validateSerialCode'])->name('api.mobile.member.rewards.validate-serial');
-    Route::post('/rewards/redeem-serial', [\App\Http\Controllers\Mobile\Member\RewardController::class, 'redeemBySerialCode'])->name('api.mobile.member.rewards.redeem-serial');
-    Route::post('/rewards/reset-redeemed', [\App\Http\Controllers\Mobile\Member\RewardController::class, 'resetRedeemedAt'])->name('api.mobile.member.rewards.reset-redeemed');
     // Get all member rewards for POS (point rewards, challenge rewards, voucher items)
     Route::get('/rewards/member-pos', [\App\Http\Controllers\Mobile\Member\RewardController::class, 'getMemberRewardsForPos'])->name('api.mobile.member.rewards.member-pos');
-    
-    // Voucher redemption (for POS - no auth required)
-    Route::post('/vouchers/redeem-serial', [\App\Http\Controllers\Mobile\Member\VoucherController::class, 'redeemBySerialCode'])->name('api.mobile.member.vouchers.redeem-serial');
-    Route::post('/vouchers/mark-used', [\App\Http\Controllers\Mobile\Member\VoucherController::class, 'markAsUsed'])->name('api.mobile.member.vouchers.mark-used');
-    Route::post('/vouchers/rollback-used', [\App\Http\Controllers\Mobile\Member\VoucherController::class, 'rollbackUsed'])->name('api.mobile.member.vouchers.rollback-used');
+
+    // POS mutate: per-outlet key when enabled
+    Route::middleware(['pos.sync.key', 'throttle:60,1'])->group(function () {
+        Route::post('/rewards/redeem-serial', [\App\Http\Controllers\Mobile\Member\RewardController::class, 'redeemBySerialCode'])->name('api.mobile.member.rewards.redeem-serial');
+        Route::post('/rewards/reset-redeemed', [\App\Http\Controllers\Mobile\Member\RewardController::class, 'resetRedeemedAt'])->name('api.mobile.member.rewards.reset-redeemed');
+        Route::post('/vouchers/redeem-serial', [\App\Http\Controllers\Mobile\Member\VoucherController::class, 'redeemBySerialCode'])->name('api.mobile.member.vouchers.redeem-serial');
+        Route::post('/vouchers/mark-used', [\App\Http\Controllers\Mobile\Member\VoucherController::class, 'markAsUsed'])->name('api.mobile.member.vouchers.mark-used');
+        Route::post('/vouchers/rollback-used', [\App\Http\Controllers\Mobile\Member\VoucherController::class, 'rollbackUsed'])->name('api.mobile.member.vouchers.rollback-used');
+        Route::post('/challenges/update-progress', [\App\Http\Controllers\Mobile\Member\ChallengeController::class, 'updateProgressFromPos'])->name('api.mobile.member.challenges.update-progress');
+        Route::post('/points/earn', [\App\Http\Controllers\Mobile\Member\PointController::class, 'earn'])->name('api.mobile.member.points.earn');
+        Route::post('/points/bonus', [\App\Http\Controllers\Mobile\Member\PointController::class, 'earnBonus'])->name('api.mobile.member.points.bonus');
+        Route::post('/points/rollback-redemption', [\App\Http\Controllers\Mobile\Member\PointController::class, 'rollbackPointRedemption'])->name('api.mobile.member.points.rollback-redemption');
+    });
     Route::get('/banners', [\App\Http\Controllers\Mobile\Member\BannerController::class, 'index'])->name('api.mobile.member.banners.index');
     Route::get('/challenges', [\App\Http\Controllers\Mobile\Member\ChallengeController::class, 'index'])->name('api.mobile.member.challenges.index');
     Route::get('/challenges/{id}', [\App\Http\Controllers\Mobile\Member\ChallengeController::class, 'show'])->name('api.mobile.member.challenges.show');
     Route::post('/challenges/{id}/start', [\App\Http\Controllers\Mobile\Member\ChallengeController::class, 'start'])->name('api.mobile.member.challenges.start')->middleware('auth:sanctum');
     Route::post('/challenges/{id}/refresh', [\App\Http\Controllers\Mobile\Member\ChallengeController::class, 'refresh'])->name('api.mobile.member.challenges.refresh')->middleware('auth:sanctum');
-    Route::post('/challenges/update-progress', [\App\Http\Controllers\Mobile\Member\ChallengeController::class, 'updateProgressFromPos'])->name('api.mobile.member.challenges.update-progress');
-    
-    // Point earning endpoint (called from POS)
-    Route::post('/points/earn', [\App\Http\Controllers\Mobile\Member\PointController::class, 'earn'])->name('api.mobile.member.points.earn');
-    Route::post('/points/bonus', [\App\Http\Controllers\Mobile\Member\PointController::class, 'earnBonus'])->name('api.mobile.member.points.bonus');
-    Route::post('/points/rollback-redemption', [\App\Http\Controllers\Mobile\Member\PointController::class, 'rollbackPointRedemption'])->name('api.mobile.member.points.rollback-redemption');
     // Point history and expiring soon (Auth required)
     Route::get('/points/history', [\App\Http\Controllers\Mobile\Member\PointController::class, 'history'])->name('api.mobile.member.points.history')->middleware('auth:sanctum');
     Route::get('/points/transaction/{transactionId}', [\App\Http\Controllers\Mobile\Member\PointController::class, 'transactionDetail'])->name('api.mobile.member.points.transaction-detail')->middleware('auth:sanctum');
@@ -2004,8 +2004,8 @@ Route::prefix('mobile/member')->group(function () {
 });
 
 
-// POS Order Sync Routes
-Route::prefix('pos')->group(function () {
+// POS Order Sync Routes (require shared API key when POS_SYNC_API_KEY is set)
+Route::prefix('pos')->middleware(['pos.sync.key', 'throttle:120,1'])->group(function () {
     Route::post('/orders/sync', [PosOrderController::class, 'syncOrder'])->name('api.pos.orders.sync');
     Route::get('/orders/check-exists', [PosOrderController::class, 'checkOrderExists'])->name('api.pos.orders.check-exists');
     Route::post('/orders/rollback-member', [PosOrderController::class, 'rollbackMemberTransaction'])->name('api.pos.orders.rollback-member');
@@ -2018,7 +2018,7 @@ Route::prefix('pos')->group(function () {
 });
 
 // POS Dummy Sync Routes (isolated from main pos order controller)
-Route::prefix('pos-dummy')->group(function () {
+Route::prefix('pos-dummy')->middleware(['pos.sync.key', 'throttle:60,1'])->group(function () {
     Route::post('/orders/sync', [PosDummySyncController::class, 'syncOrder'])->name('api.pos-dummy.orders.sync');
     Route::get('/orders/check-exists', [PosDummySyncController::class, 'checkOrderExists'])->name('api.pos-dummy.orders.check-exists');
 });
@@ -2034,11 +2034,9 @@ Route::prefix('closing-shift')->group(function () {
     Route::get('/unsynced-orders-count', [ClosingShiftController::class, 'checkUnsyncedOrdersCount'])->name('api.closing-shift.unsynced-orders-count');
 });
 
-// POS – validasi & mark DP & update status (tanpa auth, dipanggil dari POS desktop)
+// POS – validasi & mark DP & update status
 Route::get('/reservations/validate-dp-code', [\App\Http\Controllers\ReservationController::class, 'apiValidateDpCode']);
-Route::post('/reservations/mark-dp-used', [\App\Http\Controllers\ReservationController::class, 'apiMarkDpUsed']);
 Route::get('/reservations/status-by-number', [\App\Http\Controllers\ReservationController::class, 'apiStatusByNumber']);
-Route::patch('/reservations/{id}/status', [\App\Http\Controllers\ReservationController::class, 'apiUpdateStatus']);
 Route::get('/reservations/availability-layout', [\App\Http\Controllers\ReservationController::class, 'apiAvailabilityLayout']);
 Route::get('/reservations/public-settings', [\App\Http\Controllers\ReservationController::class, 'apiPublicSettings']);
 // Website reservation submit (same controller as approval-app; public, no auth)
@@ -2046,10 +2044,18 @@ Route::post('/reservations', [\App\Http\Controllers\ReservationController::class
 Route::get('/self-order/menu', [\App\Http\Controllers\MenuBookController::class, 'apiSelfOrderMenuByOutlet']);
 Route::post('/self-order/checkout', [\App\Http\Controllers\MenuBookController::class, 'apiSelfOrderCheckout']);
 
+// POS reservation mutate — per-outlet key when enabled
+Route::middleware(['pos.sync.key', 'throttle:60,1'])->group(function () {
+    Route::post('/reservations/mark-dp-used', [\App\Http\Controllers\ReservationController::class, 'apiMarkDpUsed']);
+    Route::patch('/reservations/{id}/status', [\App\Http\Controllers\ReservationController::class, 'apiUpdateStatus']);
+});
+
 // POS Sync Routes
 Route::prefix('pos/sync')->group(function () {
     Route::post('/check-changes', [PosSyncController::class, 'checkChanges'])->name('api.pos.sync.check-changes');
-    Route::post('/pos-design', [PosDesignSyncController::class, 'syncSnapshot'])->name('api.pos.sync.pos-design');
+    Route::post('/pos-design', [PosDesignSyncController::class, 'syncSnapshot'])
+        ->middleware(['pos.sync.key', 'throttle:60,1'])
+        ->name('api.pos.sync.pos-design');
     Route::get('/users', [PosSyncController::class, 'syncUsers'])->name('api.pos.sync.users');
     Route::get('/categories', [PosSyncController::class, 'syncCategories'])->name('api.pos.sync.categories');
     Route::get('/sub-categories', [PosSyncController::class, 'syncSubCategories'])->name('api.pos.sync.sub-categories');

@@ -52,6 +52,17 @@ class PosDummySyncController extends Controller
             $orderData = $request->input('order');
             $kodeOutlet = $request->input('kode_outlet');
 
+            $id = strtoupper(trim((string) ($orderData['id'] ?? '')));
+            $nomor = strtoupper(trim((string) ($orderData['nomor'] ?? '')));
+            foreach ([$id, $nomor] as $token) {
+                if ($token !== '' && preg_match('/^(PROBE|TEST|HACK|DUMMY|FAKE)([-_]|$)/', $token)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Order id/nomor blocked (probe/test pattern)',
+                    ], 422);
+                }
+            }
+
             DB::beginTransaction();
 
             $orderInsert = [
