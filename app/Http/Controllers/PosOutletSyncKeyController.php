@@ -15,6 +15,7 @@ class PosOutletSyncKeyController extends Controller
 
         $outlets = Outlet::query()
             ->select(['id_outlet', 'nama_outlet', 'qr_code', 'status', 'lokasi'])
+            ->where('status', 'A')
             ->when($search !== '', function ($q) use ($search) {
                 $q->where(function ($inner) use ($search) {
                     $inner->where('nama_outlet', 'like', "%{$search}%")
