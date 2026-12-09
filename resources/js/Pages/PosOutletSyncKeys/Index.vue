@@ -25,43 +25,6 @@
         </a>
       </div>
 
-      <div
-        v-if="plainKeyBanner"
-        class="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4"
-      >
-        <div class="font-semibold text-amber-900 mb-1">
-          Key baru untuk {{ plainKeyBanner.kode }} — salin sekarang (hanya sekali)
-        </div>
-        <div class="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
-          <input
-            :value="plainKeyBanner.key"
-            readonly
-            class="flex-1 font-mono text-sm px-3 py-2 border border-amber-200 rounded-lg bg-white"
-          />
-          <button
-            type="button"
-            class="px-4 py-2 bg-amber-600 text-white rounded-lg font-semibold hover:bg-amber-700"
-            @click="copyKey(plainKeyBanner.key)"
-          >
-            Copy
-          </button>
-          <button
-            type="button"
-            class="px-4 py-2 border border-amber-300 rounded-lg text-amber-900 hover:bg-amber-100"
-            @click="plainKeyBanner = null"
-          >
-            Tutup
-          </button>
-        </div>
-      </div>
-
-      <div v-if="flashSuccess" class="mb-4 rounded-lg bg-green-50 border border-green-200 text-green-800 px-4 py-3 text-sm">
-        {{ flashSuccess }}
-      </div>
-      <div v-if="flashError" class="mb-4 rounded-lg bg-red-50 border border-red-200 text-red-800 px-4 py-3 text-sm">
-        {{ flashError }}
-      </div>
-
       <div class="bg-white rounded-xl shadow p-4 mb-6">
         <label class="block text-sm font-medium text-gray-700 mb-2">Cari outlet</label>
         <input
@@ -159,8 +122,9 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue';
+import { ref, watch, onMounted } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
+import Swal from 'sweetalert2';
 import AppLayout from '@/Layouts/AppLayout.vue';
 
 const props = defineProps({
@@ -168,30 +132,104 @@ const props = defineProps({
   filters: { type: Object, default: () => ({}) },
   flash_plain_key: { type: String, default: null },
   flash_plain_kode: { type: String, default: null },
+  flash_action: { type: String, default: null },
 });
 
 const page = usePage();
 const search = ref(props.filters?.search || '');
 const busyKode = ref('');
-const plainKeyBanner = ref(
-  props.flash_plain_key && props.flash_plain_kode
-    ? { key: props.flash_plain_key, kode: props.flash_plain_kode }
-    : null
-);
 
-const flashSuccess = ref(page.props.flash?.success || null);
-const flashError = ref(
-  page.props.errors?.enabled ||
+function setupJsonLine(key) {
+  return `"posSyncApiKey": "${key}"`;
+}
+
+async function copySetupLine(key) {
+  const text = setupJsonLine(key);
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function showKeyCopySwal({ title, kode, key, footerNote }) {
+  const line = setupJsonLine(key);
+  const result = await Swal.fire({
+    icon: 'success',
+    title,
+    html: `
+      <p class="text-sm text-gray-600 mb-3 text-left">Outlet <b>${kode}</b>. Salin baris ini ke <code>setup.json</code> POS:</p>
+      <pre class="text-left text-xs bg-gray-100 border border-gray-200 rounded-lg p-3 overflow-x-auto select-all">${line.replace(/</g, '&lt;')}</pre>
+      ${footerNote ? `<p class="text-xs text-amber-700 mt-3 text-left">${footerNote}</p>` : ''}
+    `,
+    showCancelButton: true,
+    confirmButtonText: 'Copy',
+    cancelButtonText: 'Tutup',
+    confirmButtonColor: '#d97706',
+    width: 560,
+  });
+
+  if (result.isConfirmed) {
+    const ok = await copySetupLine(key);
+    await Swal.fire({
+      icon: ok ? 'success' : 'warning',
+      title: ok ? 'Tersalin' : 'Gagal copy',
+      text: ok
+        ? 'Sudah di clipboard. Paste ke setup.json POS.'
+        : 'Copy gagal — salin manual dari kotak sebelumnya.',
+      timer: ok ? 1800 : undefined,
+      showConfirmButton: !ok,
+    });
+  }
+}
+
+function showFlashErrors() {
+  const err =
+    page.props.errors?.enabled ||
     page.props.errors?.kode_outlet ||
-    null
-);
+    null;
+  if (err) {
+    Swal.fire({ icon: 'error', title: 'Gagal', text: String(err) });
+  }
+}
+
+async function handleFlashKey() {
+  if (!props.flash_plain_key || !props.flash_plain_kode) {
+    const success = page.props.flash?.success;
+    if (success && props.flash_action !== 'generated' && props.flash_action !== 'activated') {
+      await Swal.fire({ icon: 'success', title: 'Berhasil', text: String(success), timer: 2000, showConfirmButton: false });
+    }
+    return;
+  }
+
+  if (props.flash_action === 'activated') {
+    await showKeyCopySwal({
+      title: 'Key diaktifkan',
+      kode: props.flash_plain_kode,
+      key: props.flash_plain_key,
+      footerNote: 'Paste ke setup.json POS, lalu restart POS.',
+    });
+    return;
+  }
+
+  await showKeyCopySwal({
+    title: 'API key digenerate',
+    kode: props.flash_plain_kode,
+    key: props.flash_plain_key,
+    footerNote: 'Key plaintext hanya ditampilkan sekali. Setelah copy, klik Aktifkan.',
+  });
+}
+
+onMounted(() => {
+  showFlashErrors();
+  handleFlashKey();
+});
 
 watch(
-  () => [props.flash_plain_key, props.flash_plain_kode],
-  ([key, kode]) => {
-    if (key && kode) {
-      plainKeyBanner.value = { key, kode };
-    }
+  () => [props.flash_plain_key, props.flash_plain_kode, props.flash_action],
+  () => {
+    handleFlashKey();
   }
 );
 
@@ -212,24 +250,31 @@ function formatDate(iso) {
   }
 }
 
-async function copyKey(key) {
-  try {
-    await navigator.clipboard.writeText(key);
-    flashSuccess.value = 'Key tersalin ke clipboard';
-  } catch (e) {
-    flashError.value = 'Gagal copy — salin manual dari kotak';
+async function generateKey(row) {
+  if (row.has_key) {
+    const confirm = await Swal.fire({
+      icon: 'warning',
+      title: 'Rotate key?',
+      html: `Key lama untuk <b>${row.kode_outlet}</b> langsung invalid.<br>Update <code>setup.json</code> POS dengan key baru.`,
+      showCancelButton: true,
+      confirmButtonText: 'Ya, Rotate',
+      cancelButtonText: 'Batal',
+      confirmButtonColor: '#d97706',
+    });
+    if (!confirm.isConfirmed) return;
+  } else {
+    const confirm = await Swal.fire({
+      icon: 'question',
+      title: 'Generate key?',
+      html: `Buat API key baru untuk <b>${row.kode_outlet}</b>?`,
+      showCancelButton: true,
+      confirmButtonText: 'Generate',
+      cancelButtonText: 'Batal',
+      confirmButtonColor: '#d97706',
+    });
+    if (!confirm.isConfirmed) return;
   }
-}
 
-function generateKey(row) {
-  if (
-    row.has_key &&
-    !confirm(
-      `Rotate key untuk ${row.kode_outlet}? Key lama langsung invalid. Update setup.json POS sebelum/aktifkan kembali.`
-    )
-  ) {
-    return;
-  }
   busyKode.value = row.kode_outlet;
   router.post(
     '/outlets/pos-sync-keys/generate',
@@ -243,15 +288,31 @@ function generateKey(row) {
   );
 }
 
-function toggleEnabled(row, enabled) {
-  if (
-    enabled &&
-    !confirm(
-      `Aktifkan key untuk ${row.kode_outlet}? POS outlet ini WAJIB sudah punya posSyncApiKey yang benar.`
-    )
-  ) {
-    return;
+async function toggleEnabled(row, enabled) {
+  if (enabled) {
+    const confirm = await Swal.fire({
+      icon: 'warning',
+      title: 'Aktifkan key?',
+      html: `Aktifkan key untuk <b>${row.kode_outlet}</b>?<br>POS outlet ini <b>wajib</b> sudah punya <code>posSyncApiKey</code> yang benar.`,
+      showCancelButton: true,
+      confirmButtonText: 'Aktifkan',
+      cancelButtonText: 'Batal',
+      confirmButtonColor: '#16a34a',
+    });
+    if (!confirm.isConfirmed) return;
+  } else {
+    const confirm = await Swal.fire({
+      icon: 'question',
+      title: 'Nonaktifkan key?',
+      html: `Outlet <b>${row.kode_outlet}</b> akan bisa sync lagi tanpa API key.`,
+      showCancelButton: true,
+      confirmButtonText: 'Nonaktifkan',
+      cancelButtonText: 'Batal',
+      confirmButtonColor: '#dc2626',
+    });
+    if (!confirm.isConfirmed) return;
   }
+
   busyKode.value = row.kode_outlet;
   router.post(
     '/outlets/pos-sync-keys/toggle',

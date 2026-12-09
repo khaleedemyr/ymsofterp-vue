@@ -54,6 +54,7 @@ class PosOutletSyncKeyController extends Controller
             ],
             'flash_plain_key' => $request->session()->pull('pos_sync_plain_key'),
             'flash_plain_kode' => $request->session()->pull('pos_sync_plain_kode'),
+            'flash_action' => $request->session()->pull('pos_sync_flash_action'),
         ]);
     }
 
@@ -89,10 +90,15 @@ class PosOutletSyncKeyController extends Controller
         }
         $row->save();
 
+        $pending = $request->session()->get('pos_sync_pending_plains', []);
+        $pending[$kode] = $generated['plain'];
+        $request->session()->put('pos_sync_pending_plains', $pending);
+
         return redirect()
             ->route('pos-outlet-sync-keys.index')
             ->with('pos_sync_plain_key', $generated['plain'])
             ->with('pos_sync_plain_kode', $kode)
+            ->with('pos_sync_flash_action', 'generated')
             ->with('success', "API key untuk {$kode} digenerate. Salin sekarang — tidak ditampilkan ulang.");
     }
 
@@ -116,8 +122,28 @@ class PosOutletSyncKeyController extends Controller
         $row->updated_by = $request->user()?->id;
         $row->save();
 
-        $state = $row->enabled ? 'diaktifkan' : 'dinonaktifkan';
+        if ($row->enabled) {
+            $pending = $request->session()->get('pos_sync_pending_plains', []);
+            $plain = $pending[$kode] ?? null;
+            if ($plain) {
+                unset($pending[$kode]);
+                $request->session()->put('pos_sync_pending_plains', $pending);
 
-        return back()->with('success', "Key outlet {$kode} {$state}.");
+                return redirect()
+                    ->route('pos-outlet-sync-keys.index')
+                    ->with('pos_sync_plain_key', $plain)
+                    ->with('pos_sync_plain_kode', $kode)
+                    ->with('pos_sync_flash_action', 'activated')
+                    ->with('success', "Key outlet {$kode} diaktifkan.");
+            }
+
+            return redirect()
+                ->route('pos-outlet-sync-keys.index')
+                ->with('success', "Key outlet {$kode} diaktifkan. Plaintext key tidak tersedia lagi — Rotate jika belum tersimpan di POS.");
+        }
+
+        return redirect()
+            ->route('pos-outlet-sync-keys.index')
+            ->with('success', "Key outlet {$kode} dinonaktifkan.");
     }
 }
