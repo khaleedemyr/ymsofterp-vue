@@ -4737,10 +4737,25 @@ const saveBrand = () => {
       'Accept': 'application/json',
       'X-Requested-With': 'XMLHttpRequest'
       // Don't set Content-Type for FormData, let browser set it automatically with boundary
-    }
+    },
+    // Prevent treating HTML redirect responses as success
+    maxRedirects: 0,
+    validateStatus: (status) => status >= 200 && status < 300,
   })
   .then((response) => {
     savingBrand.value = false
+    const payload = response?.data
+    // Guard: only treat explicit JSON success as saved (not Inertia/HTML redirects)
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload) || payload.success !== true) {
+      Swal.fire({
+        icon: 'error',
+        title: 'Error!',
+        text: 'Server tidak mengembalikan konfirmasi simpan. Coba lagi atau cek validasi form (TripAdvisor URL, ukuran file, dll).',
+        confirmButtonText: 'OK'
+      })
+      return
+    }
+
     closeBrandModal()
     Swal.fire({
       icon: 'success',
@@ -4760,9 +4775,9 @@ const saveBrand = () => {
     
     if (error.response) {
       // Server responded with error
-      const responseData = error.response.data
+      const responseData = error.response.data || {}
       
-      if (responseData.message) {
+      if (responseData.message && responseData.message !== 'Validation failed') {
         errorMessage = responseData.message
       } else if (responseData.errors) {
         // Check for general error first
@@ -4780,6 +4795,8 @@ const saveBrand = () => {
         }
       } else if (responseData.error) {
         errorMessage = responseData.error
+      } else if (error.response.status === 302 || error.response.status === 301) {
+        errorMessage = 'Request di-redirect (kemungkinan validasi gagal). Periksa form lalu coba lagi.'
       }
     } else if (error.message) {
       errorMessage = error.message

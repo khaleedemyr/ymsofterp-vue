@@ -942,6 +942,8 @@ class MemberAppsSettingsController extends Controller
     // Brand Methods
     public function storeBrand(Request $request)
     {
+        $wantsJson = $request->expectsJson() || $request->ajax() || $request->wantsJson();
+
         try {
             $validator = Validator::make($request->all(), [
                 'outlet_id' => 'required|exists:tbl_data_outlet,id_outlet',
@@ -955,11 +957,20 @@ class MemberAppsSettingsController extends Controller
                 'gallery_images.*' => 'image|mimes:jpeg,png,jpg,gif|max:2048',
                 'facility' => 'nullable|array',
                 'facility.*' => 'string|in:wifi,smoking_area,mushola,meeting_room,valet_parking,dedicated_event_space',
-                'tripadvisor_link' => 'nullable|url|max:500'
+                // Match updateBrand: allow empty / partial values from the form
+                'tripadvisor_link' => 'nullable|string|max:500',
             ]);
 
             if ($validator->fails()) {
                 \Log::error('Brand validation failed', ['errors' => $validator->errors()->toArray()]);
+                if ($wantsJson) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Validation failed',
+                        'errors' => $validator->errors(),
+                    ], 422);
+                }
+
                 return redirect()->back()->withErrors($validator)->withInput();
             }
 
@@ -967,6 +978,14 @@ class MemberAppsSettingsController extends Controller
             $outlet = DB::table('tbl_data_outlet')->where('id_outlet', $request->outlet_id)->first();
             if (!$outlet) {
                 \Log::error('Brand store - Outlet not found', ['outlet_id' => $request->outlet_id]);
+                if ($wantsJson) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Outlet tidak ditemukan',
+                        'errors' => ['outlet_id' => ['Outlet tidak ditemukan']],
+                    ], 422);
+                }
+
                 return redirect()->back()->withErrors(['outlet_id' => 'Outlet tidak ditemukan'])->withInput();
             }
 
@@ -974,19 +993,31 @@ class MemberAppsSettingsController extends Controller
             $existingBrand = MemberAppsBrand::where('outlet_id', $request->outlet_id)->first();
             if ($existingBrand) {
                 \Log::error('Brand store - Brand already exists', ['outlet_id' => $request->outlet_id]);
+                if ($wantsJson) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Brand untuk outlet ini sudah ada',
+                        'errors' => ['outlet_id' => ['Brand untuk outlet ini sudah ada']],
+                    ], 422);
+                }
+
                 return redirect()->back()->withErrors(['outlet_id' => 'Brand untuk outlet ini sudah ada'])->withInput();
             }
+
+            // Pass array to model cast (do not json_encode here — cast handles it)
+            $facility = ($request->has('facility') && is_array($request->facility) && count($request->facility) > 0)
+                ? array_values($request->facility)
+                : null;
 
             $data = [
                 'outlet_id' => $request->outlet_id,
                 'name' => $outlet->nama_outlet,
                 'description' => $request->description,
                 'whatsapp_number' => $request->whatsapp_number,
-                'facility' => ($request->has('facility') && is_array($request->facility) && count($request->facility) > 0) 
-                    ? json_encode($request->facility) 
-                    : null,
+                'facility' => $facility,
                 'tripadvisor_link' => $request->tripadvisor_link ?: null,
-                'is_active' => true
+                'is_active' => true,
+                'sort_order' => 0,
             ];
 
             if ($request->hasFile('logo')) {
@@ -1015,22 +1046,42 @@ class MemberAppsSettingsController extends Controller
                     MemberAppsBrandGallery::create([
                         'brand_id' => $brand->id,
                         'image' => $imagePath,
-                        'sort_order' => $index
+                        'sort_order' => $index,
                     ]);
                 }
             }
 
             \Log::info('Brand created successfully', ['brand_id' => $brand->id, 'outlet_id' => $request->outlet_id]);
+
+            if ($wantsJson) {
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Brand berhasil ditambahkan',
+                    'brand_id' => $brand->id,
+                    'outlet_id' => $brand->outlet_id,
+                ], 201);
+            }
+
             return redirect()->back()->with('success', 'Brand berhasil ditambahkan');
         } catch (\Exception $e) {
             \Log::error('Error storing brand', [
                 'error' => $e->getMessage(),
                 'trace' => $e->getTraceAsString(),
-                'request_data' => $request->except(['logo', 'pdf_menu', 'pdf_new_dining_experience', 'gallery_images'])
+                'request_data' => $request->except(['logo', 'pdf_menu', 'pdf_new_dining_experience', 'gallery_images']),
             ]);
-            
+
+            $errorMessage = 'Terjadi kesalahan: '.$e->getMessage();
+
+            if ($wantsJson) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $errorMessage,
+                    'errors' => ['general' => [$errorMessage]],
+                ], 500);
+            }
+
             return redirect()->back()
-                ->withErrors(['general' => 'Terjadi kesalahan: ' . $e->getMessage()])
+                ->withErrors(['general' => $errorMessage])
                 ->withInput();
         }
     }
