@@ -1259,25 +1259,64 @@ class PosSyncController extends Controller
     public function syncPaymentTypes(Request $request)
     {
         try {
-            $paymentTypes = DB::table('payment_types')
-                ->where('status', 'active')
-                ->get();
+            $kodeOutlet = trim((string) $request->input('kode_outlet', ''));
+            $idOutlet = null;
+            $regionId = null;
 
-            $formatted = array_map(function($pt) {
+            if ($kodeOutlet !== '') {
+                $outlet = DB::table('tbl_data_outlet')
+                    ->where('qr_code', $kodeOutlet)
+                    ->first();
+                if ($outlet) {
+                    $idOutlet = $outlet->id_outlet;
+                    $regionId = $outlet->region_id ?? null;
+                }
+            }
+
+            $query = DB::table('payment_types as pt')->where('pt.status', 'active');
+
+            // Mirror POS legacy filter: available for outlet and/or region when kode_outlet given
+            if ($idOutlet !== null) {
+                $query->where(function ($q) use ($idOutlet, $regionId) {
+                    $q->whereExists(function ($sub) use ($idOutlet) {
+                        $sub->select(DB::raw(1))
+                            ->from('payment_type_outlets as pto')
+                            ->whereColumn('pto.payment_type_id', 'pt.id')
+                            ->where('pto.outlet_id', $idOutlet);
+                    });
+                    if ($regionId !== null) {
+                        $q->orWhereExists(function ($sub) use ($regionId) {
+                            $sub->select(DB::raw(1))
+                                ->from('payment_type_regions as ptr')
+                                ->whereColumn('ptr.payment_type_id', 'pt.id')
+                                ->where('ptr.region_id', $regionId);
+                        });
+                    }
+                });
+            }
+
+            $paymentTypes = $query->select('pt.*')->distinct()->get();
+
+            $formatted = array_map(function ($pt) {
                 return [
                     'id' => $pt->id,
                     'name' => $pt->name ?? '',
                     'code' => $pt->code ?? '',
+                    'is_bank' => $pt->is_bank ?? null,
+                    'bank_name' => $pt->bank_name ?? null,
+                    'bank_account' => $pt->bank_account ?? null,
+                    'bank_account_name' => $pt->bank_account_name ?? null,
+                    'description' => $pt->description ?? null,
                     'status' => $pt->status ?? 'active',
                     'created_at' => $pt->created_at,
-                    'updated_at' => $pt->updated_at
+                    'updated_at' => $pt->updated_at,
                 ];
             }, $paymentTypes->toArray());
 
             return response()->json([
                 'success' => true,
                 'data' => $formatted,
-                'count' => count($formatted)
+                'count' => count($formatted),
             ]);
 
         } catch (\Exception $e) {
