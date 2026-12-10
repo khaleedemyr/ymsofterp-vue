@@ -970,6 +970,21 @@ function restoreLocalDraftOntoItems() {
   }
 }
 
+function isDraftInvalidError(errorOrErrors) {
+  if (!errorOrErrors) return false;
+  const code = errorOrErrors.code
+    || errorOrErrors?.response?.data?.code
+    || '';
+  if (String(code) === 'DRAFT_INVALID') return true;
+  const msg = String(
+    errorOrErrors.message
+    || errorOrErrors.error
+    || errorOrErrors?.response?.data?.message
+    || ''
+  );
+  return /DRAFT_INVALID|tidak bisa diedit|tidak ditemukan|sudah dihapus/i.test(msg);
+}
+
 async function autosave() {
   if (!form.outlet_id || !form.warehouse_outlet_id || submitting.value || restoringDraft.value) {
     return;
@@ -991,20 +1006,29 @@ async function autosave() {
   }
 
   autosaveStatus.value = 'saving';
-  try {
-    const formData = {
-      outlet_id: payload.outlet_id,
-      warehouse_outlet_id: payload.warehouse_outlet_id,
-      opname_date: payload.opname_date,
-      notes: payload.notes,
-      items: payload.items,
-      approvers: payload.approvers,
-      autosave: true,
-    };
+  const formData = {
+    outlet_id: payload.outlet_id,
+    warehouse_outlet_id: payload.warehouse_outlet_id,
+    opname_date: payload.opname_date,
+    notes: payload.notes,
+    items: payload.items,
+    approvers: payload.approvers,
+    autosave: true,
+  };
 
+  try {
     let response;
     if (draftId.value) {
-      response = await axios.put(route('stock-opnames.update', draftId.value), formData);
+      try {
+        response = await axios.put(route('stock-opnames.update', draftId.value), formData);
+      } catch (updateError) {
+        if (isDraftInvalidError(updateError) || updateError?.response?.status === 409 || updateError?.response?.status === 404) {
+          draftId.value = null;
+          response = await axios.post(route('stock-opnames.store'), formData);
+        } else {
+          throw updateError;
+        }
+      }
     } else {
       response = await axios.post(route('stock-opnames.store'), formData);
     }
@@ -1267,6 +1291,64 @@ function reorderApprover(fromIndex, toIndex) {
   form.approvers.splice(toIndex, 0, approver);
 }
 
+function escapeHtml(text) {
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatStockOpnameErrors(errors) {
+  if (!errors) return 'Terjadi kesalahan tidak diketahui. Silakan coba lagi.';
+  if (typeof errors === 'string') return errors;
+
+  // Axios / exception shape
+  if (errors.response?.data) {
+    return formatStockOpnameErrors(errors.response.data);
+  }
+
+  if (errors.error) {
+    return Array.isArray(errors.error) ? errors.error.filter(Boolean).join(' ') : String(errors.error);
+  }
+  if (errors.message) return String(errors.message);
+
+  const skipKeys = new Set(['code', 'success', 'status', 'exception', 'file', 'line', 'trace']);
+  const parts = [];
+  Object.entries(errors).forEach(([key, value]) => {
+    if (skipKeys.has(key) || value == null || value === '') return;
+    const messages = Array.isArray(value) ? value.filter(Boolean) : [String(value)];
+    messages.forEach((msg) => {
+      const text = String(msg).trim();
+      if (!text || text === 'DRAFT_INVALID') return;
+      // Tampilkan field bermasalah supaya jelas item/kolom mana
+      if (/^items\.\d+/i.test(key)) {
+        parts.push(`${key}: ${text}`);
+      } else {
+        parts.push(text);
+      }
+    });
+  });
+
+  return parts.length
+    ? parts.slice(0, 8).join(' | ')
+    : 'Terjadi kesalahan tidak diketahui. Silakan coba lagi.';
+}
+
+function showStockOpnameSaveError(errors) {
+  const reason = formatStockOpnameErrors(errors);
+  Swal.fire({
+    title: 'Gagal menyimpan draft',
+    html: `<p style="margin:0 0 10px;color:#4b5563">Simpan draft gagal.</p>
+           <p style="margin:0;text-align:left;font-size:14px;line-height:1.45;color:#111827">
+             <strong>Alasan:</strong> ${escapeHtml(reason)}
+           </p>`,
+    icon: 'error',
+    confirmButtonColor: '#3085d6',
+  });
+}
+
 function submitForm() {
   if (form.items.length === 0) {
     Swal.fire({
@@ -1298,14 +1380,17 @@ function submitForm() {
     .filter(approver => approver && approver.id)
     .map(approver => approver.id);
 
-  const submitPayload = useForm({
+  const formBody = {
     outlet_id: form.outlet_id,
     warehouse_outlet_id: form.warehouse_outlet_id,
     opname_date: form.opname_date,
     notes: form.notes,
     items: itemsToSubmit,
     approvers: approversIds,
-  });
+  };
+
+  const submitPayload = useForm(formBody);
+  let retriedAsCreate = false;
 
   const onDone = {
     preserveScroll: true,
@@ -1314,14 +1399,38 @@ function submitForm() {
       submitting.value = false;
     },
     onError: (errors) => {
-      submitting.value = false;
       console.error('Error:', errors);
-      Swal.fire({
-        title: 'Error',
-        text: 'Gagal menyimpan stock opname. Silakan coba lagi.',
-        icon: 'error',
-        confirmButtonColor: '#3085d6'
-      });
+      // Draft lokal menunjuk opname yang sudah submit/approve → buat draft baru
+      if (!retriedAsCreate && draftId.value && isDraftInvalidError(errors)) {
+        retriedAsCreate = true;
+        draftId.value = null;
+        saveLocalDraft();
+        const retryPayload = useForm(formBody);
+        retryPayload.post(route('stock-opnames.store'), {
+          preserveScroll: true,
+          onSuccess: () => {
+            clearLocalDraft();
+            submitting.value = false;
+          },
+          onError: (retryErrors) => {
+            submitting.value = false;
+            showStockOpnameSaveError(retryErrors);
+          },
+          onException: (error) => {
+            submitting.value = false;
+            showStockOpnameSaveError(error);
+          },
+        });
+        return;
+      }
+
+      submitting.value = false;
+      showStockOpnameSaveError(errors);
+    },
+    onException: (error) => {
+      console.error('Exception:', error);
+      submitting.value = false;
+      showStockOpnameSaveError(error);
     },
   };
 

@@ -14,6 +14,7 @@ use App\Exports\StockOpnameResultExport;
 use App\Imports\StockOpnameImport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Validation\ValidationException;
@@ -295,6 +296,20 @@ class StockOpnameController extends Controller
             'items.*.reason' => 'nullable|string',
             'approvers' => 'nullable|array',
             'approvers.*' => 'integer|exists:users,id',
+        ], [
+            'outlet_id.required' => 'Outlet wajib dipilih.',
+            'opname_date.required' => 'Tanggal opname wajib diisi.',
+            'opname_date.date' => 'Format tanggal opname tidak valid.',
+            'items.required' => 'Minimal harus ada 1 item stock opname.',
+            'items.min' => 'Minimal harus ada 1 item stock opname.',
+            'items.*.inventory_item_id.required' => 'Ada baris item tanpa inventory item id.',
+            'items.*.qty_physical_small.numeric' => 'Qty small harus berupa angka.',
+            'items.*.qty_physical_small.min' => 'Qty small tidak boleh negatif.',
+            'items.*.qty_physical_medium.numeric' => 'Qty medium harus berupa angka.',
+            'items.*.qty_physical_medium.min' => 'Qty medium tidak boleh negatif.',
+            'items.*.qty_physical_large.numeric' => 'Qty large harus berupa angka.',
+            'items.*.qty_physical_large.min' => 'Qty large tidak boleh negatif.',
+            'approvers.*.exists' => 'Approver yang dipilih tidak valid.',
         ]);
 
         $user = auth()->user();
@@ -387,7 +402,7 @@ class StockOpnameController extends Controller
                 // Reason is optional now (not required even if there's a difference)
 
                 // Calculate value adjustment (using MAC for small unit)
-                $valueAdjustment = $qtyDiffSmall * $mac;
+                $valueAdjustment = $this->clampMoney($qtyDiffSmall * $mac);
 
                 // Prepare for batch insert
                 $itemsToInsert[] = [
@@ -457,8 +472,16 @@ class StockOpnameController extends Controller
 
             return redirect()->route('stock-opnames.show', $stockOpname->id)
                            ->with('success', 'Stock Opname berhasil dibuat!');
+        } catch (ValidationException $e) {
+            DB::rollBack();
+            throw $e;
         } catch (\Exception $e) {
             DB::rollBack();
+            Log::error('Stock opname store failed', [
+                'error' => $e->getMessage(),
+                'outlet_id' => $request->input('outlet_id'),
+                'warehouse_outlet_id' => $request->input('warehouse_outlet_id'),
+            ]);
             
             // If autosave request, return JSON error
             if ($request->has('autosave') && $request->autosave) {
@@ -686,17 +709,33 @@ class StockOpnameController extends Controller
      */
     public function update(Request $request, $id)
     {
-        $stockOpname = StockOpname::findOrFail($id);
+        $stockOpname = StockOpname::find($id);
         $user = auth()->user();
+
+        if (!$stockOpname) {
+            return $this->draftInvalidResponse(
+                $request,
+                'Draft stock opname tidak ditemukan atau sudah dihapus. Silakan simpan sebagai draft baru.'
+            );
+        }
 
         // Validate access
         if ($user->id_outlet != 1 && $user->id_outlet != $stockOpname->outlet_id) {
+            if ($request->has('autosave') && $request->autosave) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Anda tidak memiliki akses untuk stock opname ini.',
+                ], 403);
+            }
             return back()->withErrors(['error' => 'Anda tidak memiliki akses untuk stock opname ini.']);
         }
 
         // Only allow editing if status is DRAFT
         if ($stockOpname->status !== 'DRAFT') {
-            return back()->withErrors(['error' => 'Stock opname hanya dapat diedit jika status masih DRAFT.']);
+            return $this->draftInvalidResponse(
+                $request,
+                'Draft sudah tidak bisa diedit (status: '.$stockOpname->status.'). Akan dibuat draft baru.'
+            );
         }
 
         $oldData = $stockOpname->load('items')->toArray();
@@ -719,6 +758,20 @@ class StockOpnameController extends Controller
             'items.*.reason' => 'nullable|string',
             'approvers' => 'nullable|array',
             'approvers.*' => 'integer|exists:users,id',
+        ], [
+            'outlet_id.required' => 'Outlet wajib dipilih.',
+            'opname_date.required' => 'Tanggal opname wajib diisi.',
+            'opname_date.date' => 'Format tanggal opname tidak valid.',
+            'items.required' => 'Minimal harus ada 1 item stock opname.',
+            'items.min' => 'Minimal harus ada 1 item stock opname.',
+            'items.*.inventory_item_id.required' => 'Ada baris item tanpa inventory item id.',
+            'items.*.qty_physical_small.numeric' => 'Qty small harus berupa angka.',
+            'items.*.qty_physical_small.min' => 'Qty small tidak boleh negatif.',
+            'items.*.qty_physical_medium.numeric' => 'Qty medium harus berupa angka.',
+            'items.*.qty_physical_medium.min' => 'Qty medium tidak boleh negatif.',
+            'items.*.qty_physical_large.numeric' => 'Qty large harus berupa angka.',
+            'items.*.qty_physical_large.min' => 'Qty large tidak boleh negatif.',
+            'approvers.*.exists' => 'Approver yang dipilih tidak valid.',
         ]);
 
         // Validate outlet access - if user is not superadmin, force to their outlet
@@ -740,7 +793,6 @@ class StockOpnameController extends Controller
                 'opname_date' => $validated['opname_date'],
                 'status' => 'DRAFT',
                 'notes' => $validated['notes'] ?? null,
-                'updated_by' => $user->id,
             ]);
 
             // PERFORMANCE OPTIMIZATION: Use upsert pattern instead of delete & recreate
@@ -805,7 +857,7 @@ class StockOpnameController extends Controller
 
                 // Reason is optional now (not required even if there's a difference)
 
-                $valueAdjustment = $qtyDiffSmall * $mac;
+                $valueAdjustment = $this->clampMoney($qtyDiffSmall * $mac);
                 
                 $itemDataToSave = [
                     'qty_system_small' => $qtySystemSmall,
@@ -907,8 +959,15 @@ class StockOpnameController extends Controller
 
             return redirect()->route('stock-opnames.show', $stockOpname->id)
                            ->with('success', 'Stock Opname berhasil di-update!');
+        } catch (ValidationException $e) {
+            DB::rollBack();
+            throw $e;
         } catch (\Exception $e) {
             DB::rollBack();
+            Log::error('Stock opname update failed', [
+                'id' => $id,
+                'error' => $e->getMessage(),
+            ]);
             
             // If autosave request, return JSON error
             if ($request->has('autosave') && $request->autosave) {
@@ -1915,19 +1974,48 @@ class StockOpnameController extends Controller
      */
     private function generateOpnameNumber()
     {
-        $date = now()->format('Ymd');
-        $lastOpname = StockOpname::whereDate('created_at', today())
-            ->orderBy('id', 'desc')
-            ->first();
+        $prefix = 'SO-'.now()->format('Ymd').'-';
 
-        if ($lastOpname) {
-            $lastNumber = (int) substr($lastOpname->opname_number, -3);
-            $newNumber = $lastNumber + 1;
-        } else {
-            $newNumber = 1;
+        // Lock baris hari ini supaya concurrent save tidak tabrakan unique opname_number
+        $last = StockOpname::where('opname_number', 'like', $prefix.'%')
+            ->lockForUpdate()
+            ->orderByDesc('opname_number')
+            ->value('opname_number');
+
+        $newNumber = $last ? ((int) substr((string) $last, strlen($prefix))) + 1 : 1;
+        $pad = $newNumber > 999 ? 4 : 3;
+
+        return $prefix.str_pad((string) $newNumber, $pad, '0', STR_PAD_LEFT);
+    }
+
+    /** Clamp ke DECIMAL(15,2) agar insert tidak Out of range. */
+    private function clampMoney(float $value): float
+    {
+        $max = 9999999999999.99; // 15,2
+        if ($value > $max) {
+            return $max;
+        }
+        if ($value < -$max) {
+            return -$max;
         }
 
-        return 'SO-' . $date . '-' . str_pad($newNumber, 3, '0', STR_PAD_LEFT);
+        return round($value, 2);
+    }
+
+    private function draftInvalidResponse(Request $request, string $message)
+    {
+        if ($request->has('autosave') && $request->autosave) {
+            return response()->json([
+                'success' => false,
+                'code' => 'DRAFT_INVALID',
+                'message' => $message,
+            ], 409);
+        }
+
+        return back()->withErrors([
+            'error' => $message,
+            'code' => 'DRAFT_INVALID',
+        ]);
     }
 
     /**
