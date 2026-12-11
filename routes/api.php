@@ -2018,13 +2018,15 @@ Route::prefix('pos')->middleware(['pos.sync.key', 'throttle:120,1'])->group(func
 });
 
 // POS Dummy Sync Routes (isolated from main pos order controller)
-Route::prefix('pos-dummy')->middleware(['pos.sync.key', 'throttle:60,1'])->group(function () {
+// throttle lebih longgar: sync dummy bisa ratusan order + check-exists
+Route::prefix('pos-dummy')->middleware(['pos.sync.key', 'throttle:300,1'])->group(function () {
     Route::post('/orders/sync', [PosDummySyncController::class, 'syncOrder'])->name('api.pos-dummy.orders.sync');
     Route::get('/orders/check-exists', [PosDummySyncController::class, 'checkOrderExists'])->name('api.pos-dummy.orders.check-exists');
+    Route::post('/orders/check-exists-batch', [PosDummySyncController::class, 'checkOrderExistsBatch'])->name('api.pos-dummy.orders.check-exists-batch');
 });
 
-// Closing Shift Routes
-Route::prefix('closing-shift')->group(function () {
+// Closing Shift Routes (API key wajib jika outlet sudah enabled di POS sync keys)
+Route::prefix('closing-shift')->middleware(['pos.sync.key', 'throttle:120,1'])->group(function () {
     Route::post('/sync-order', [ClosingShiftController::class, 'syncOrderToPusat'])->name('api.closing-shift.sync-order');
     Route::get('/today-mtd', [ClosingShiftController::class, 'getTodayAndMTDData'])->name('api.closing-shift.today-mtd');
     Route::get('/investors', [ClosingShiftController::class, 'getInvestorsData'])->name('api.closing-shift.investors');
@@ -2050,11 +2052,10 @@ Route::middleware(['pos.sync.key', 'throttle:60,1'])->group(function () {
     Route::patch('/reservations/{id}/status', [\App\Http\Controllers\ReservationController::class, 'apiUpdateStatus']);
 });
 
-// POS Sync Routes
-Route::prefix('pos/sync')->group(function () {
+// POS Sync Routes (API key wajib jika outlet sudah enabled di POS sync keys)
+Route::prefix('pos/sync')->middleware(['pos.sync.key', 'throttle:120,1'])->group(function () {
     Route::post('/check-changes', [PosSyncController::class, 'checkChanges'])->name('api.pos.sync.check-changes');
     Route::post('/pos-design', [PosDesignSyncController::class, 'syncSnapshot'])
-        ->middleware(['pos.sync.key', 'throttle:60,1'])
         ->name('api.pos.sync.pos-design');
     Route::get('/users', [PosSyncController::class, 'syncUsers'])->name('api.pos.sync.users');
     Route::get('/categories', [PosSyncController::class, 'syncCategories'])->name('api.pos.sync.categories');

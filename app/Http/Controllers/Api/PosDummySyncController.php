@@ -262,4 +262,43 @@ class PosDummySyncController extends Controller
             'exists' => $exists,
         ]);
     }
+
+    /**
+     * Batch cek order yang sudah ada di orders_dummy (kurangi throttle saat sync POS).
+     */
+    public function checkOrderExistsBatch(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'kode_outlet' => 'required|string',
+            'order_ids' => 'required|array|min:1|max:500',
+            'order_ids.*' => 'required|string',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 400);
+        }
+
+        $kodeOutlet = $request->input('kode_outlet');
+        $orderIds = array_values(array_unique(array_map('strval', $request->input('order_ids', []))));
+
+        $existing = DB::table('orders_dummy')
+            ->where('kode_outlet', $kodeOutlet)
+            ->whereIn('id', $orderIds)
+            ->pluck('id')
+            ->map(fn ($id) => (string) $id)
+            ->values()
+            ->all();
+
+        return response()->json([
+            'success' => true,
+            'exists' => $existing,
+            'existing_ids' => $existing,
+            'checked' => count($orderIds),
+            'found' => count($existing),
+        ]);
+    }
 }

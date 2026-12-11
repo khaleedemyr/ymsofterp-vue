@@ -494,6 +494,13 @@ async function viewTransactions(member) {
         total_redeemed_formatted: '0',
         balance_formatted: '0'
       };
+      if (typeof Swal !== 'undefined') {
+        Swal.fire({
+          icon: 'error',
+          title: 'Gagal memuat transaksi',
+          text: response.data.message || 'Data transaksi point gagal dimuat.',
+        });
+      }
     }
   } catch (error) {
     console.error('Error loading transactions:', error);
@@ -506,6 +513,13 @@ async function viewTransactions(member) {
       total_redeemed_formatted: '0',
       balance_formatted: '0'
     };
+    if (typeof Swal !== 'undefined') {
+      Swal.fire({
+        icon: 'error',
+        title: 'Gagal memuat transaksi',
+        text: error.response?.data?.message || error.message || 'Terjadi kesalahan saat memuat transaksi point.',
+      });
+    }
   } finally {
     loadingTransactions.value = false;
   }

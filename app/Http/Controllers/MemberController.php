@@ -791,8 +791,17 @@ class MemberController extends Controller
                 }
                 
                 // Collect reference_id and transaction_id
+                // Redeem sering pakai format "serial|order_id"
                 if (isset($pt->reference_id) && $pt->reference_id) {
-                    $allOrderIds[] = $pt->reference_id;
+                    $ref = (string) $pt->reference_id;
+                    if (str_contains($ref, '|')) {
+                        $parts = explode('|', $ref, 2);
+                        if (!empty($parts[1])) {
+                            $allOrderIds[] = $parts[1];
+                        }
+                    } else {
+                        $allOrderIds[] = $ref;
+                    }
                 }
                 if (isset($pt->transaction_id) && $pt->transaction_id) {
                     $allOrderIds[] = $pt->transaction_id;
@@ -903,6 +912,10 @@ class MemberController extends Controller
                 // Try reference_id or transaction_id
                 if (!$orderId) {
                     $orderId = (isset($pt->reference_id) ? $pt->reference_id : null) ?? (isset($pt->transaction_id) ? $pt->transaction_id : null);
+                    if (is_string($orderId) && str_contains($orderId, '|')) {
+                        $parts = explode('|', $orderId, 2);
+                        $orderId = $parts[1] ?? $orderId;
+                    }
                 }
                 
                 // Get order data from pre-loaded collection
@@ -930,14 +943,7 @@ class MemberController extends Controller
                 // Get order items from pre-loaded collection
                 if ($orderId && $allOrderItems->has($orderId)) {
                     $orderItems = $allOrderItems->get($orderId)->map(function ($item) {
-                        $modifiers = [];
-                        if (isset($item->modifiers) && $item->modifiers) {
-                            try {
-                                $modifiers = json_decode($item->modifiers, true) ?: [];
-                            } catch (\Exception $e) {
-                                $modifiers = [];
-                            }
-                        }
+                        $modifiers = $this->normalizeModifiers($item->modifiers ?? null);
 
                         $qty = isset($item->qty) ? $item->qty : 0;
                         $price = isset($item->price) ? $item->price : 0;
@@ -1891,22 +1897,83 @@ class MemberController extends Controller
     /**
      * Format modifiers for display
      */
+    /**
+     * Normalize order item modifiers (bisa JSON string, double-encoded, atau object grup).
+     */
+    private function normalizeModifiers($raw): array
+    {
+        if ($raw === null || $raw === '' || $raw === []) {
+            return [];
+        }
+
+        $decoded = $raw;
+        // Decode sampai 2x: beberapa outlet menyimpan modifiers sebagai JSON string di dalam JSON
+        for ($i = 0; $i < 2; $i++) {
+            if (!is_string($decoded)) {
+                break;
+            }
+            $trim = trim($decoded);
+            if ($trim === '') {
+                return [];
+            }
+            $next = json_decode($trim, true);
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                // Plain string modifier
+                return [$trim];
+            }
+            $decoded = $next;
+        }
+
+        return is_array($decoded) ? $decoded : [];
+    }
+
     private function formatModifiers($modifiers)
     {
+        $modifiers = $this->normalizeModifiers($modifiers);
         if (empty($modifiers)) {
             return '-';
         }
 
         $formatted = [];
-        foreach ($modifiers as $modifier) {
+        foreach ($modifiers as $key => $modifier) {
+            // Format list: [{name: "..."}, ...]
             if (is_array($modifier) && isset($modifier['name'])) {
                 $formatted[] = $modifier['name'];
-            } elseif (is_string($modifier)) {
+                continue;
+            }
+
+            // Format plain string list
+            if (is_string($modifier) && is_int($key)) {
+                $formatted[] = $modifier;
+                continue;
+            }
+
+            // Format object grup: {"Tingkat Kematangan":{"Medium Well":1}, "Potato":{"Wedges":1}}
+            if (is_string($key) && is_array($modifier)) {
+                $options = [];
+                foreach ($modifier as $optName => $optVal) {
+                    if (is_string($optName)) {
+                        $options[] = is_numeric($optVal) && (int) $optVal > 1
+                            ? $optName.' x'.$optVal
+                            : $optName;
+                    } elseif (is_string($optVal)) {
+                        $options[] = $optVal;
+                    } elseif (is_array($optVal) && isset($optVal['name'])) {
+                        $options[] = $optVal['name'];
+                    }
+                }
+                $formatted[] = $options
+                    ? $key.': '.implode(', ', $options)
+                    : $key;
+                continue;
+            }
+
+            if (is_string($modifier)) {
                 $formatted[] = $modifier;
             }
         }
 
-        return empty($formatted) ? '-' : implode(', ', $formatted);
+        return empty($formatted) ? '-' : implode(' | ', $formatted);
     }
 
     /**
