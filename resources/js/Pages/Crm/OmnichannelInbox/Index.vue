@@ -431,6 +431,33 @@
             <p class="truncate" :title="waWindowBanner.text">{{ waWindowBanner.text }}</p>
           </div>
 
+          <div
+            v-if="channelDeliveryAlert"
+            class="border-b border-rose-300 bg-rose-50 px-4 py-3 text-rose-950"
+          >
+            <div class="flex items-start gap-3">
+              <i class="fa-solid fa-triangle-exclamation mt-0.5 text-lg text-rose-600" />
+              <div class="min-w-0 flex-1">
+                <p class="text-sm font-bold leading-snug">{{ channelDeliveryAlert.title }}</p>
+                <p class="mt-1 text-sm leading-relaxed">{{ channelDeliveryAlert.message }}</p>
+                <p v-if="channelDeliveryAlert.action" class="mt-2 text-xs font-medium text-rose-800">
+                  {{ channelDeliveryAlert.action }}
+                </p>
+                <p v-if="channelDeliveryAlert.code" class="mt-1 text-[11px] text-rose-700/80">
+                  Kode Meta: {{ channelDeliveryAlert.code }}
+                  <span v-if="channelDeliveryAlert.category"> · {{ channelDeliveryAlert.category }}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                class="shrink-0 rounded px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-100"
+                @click="dismissChannelDeliveryAlert"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+
           <div ref="messagesEl" class="flex-1 space-y-2 overflow-y-auto px-3 py-3" @scroll.passive="onMessagesScroll">
             <div
               v-if="hasMoreOlder"
@@ -590,6 +617,21 @@
                   <i class="fa-solid fa-at mr-0.5" />
                   {{ msg.mentioned_users.map((u) => formatUserOptionLabel(u)).join(', ') }}
                 </p>
+                <div
+                  v-if="msg.direction === 'outbound' && msg.status === 'failed' && msg.delivery_error"
+                  class="mt-2 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-2 text-left text-rose-900"
+                >
+                  <p class="text-[11px] font-bold leading-snug">
+                    <i class="fa-solid fa-circle-xmark mr-1 text-rose-600" />
+                    {{ msg.delivery_error.title || 'Gagal terkirim' }}
+                  </p>
+                  <p class="mt-1 text-[11px] leading-relaxed">
+                    {{ msg.delivery_error.message }}
+                  </p>
+                  <p v-if="msg.delivery_error.code" class="mt-1 text-[10px] text-rose-700/80">
+                    Kode Meta: {{ msg.delivery_error.code }}
+                  </p>
+                </div>
                 <p class="mt-1 text-right text-[10px] leading-relaxed opacity-85">
                   <span
                     v-if="msg.direction === 'outbound' && msg.author_name"
@@ -942,7 +984,23 @@
               </div>
             </div>
             <p v-if="aiError" class="px-3 pb-1 text-xs text-red-600">{{ aiError }}</p>
-            <p v-if="sendError" class="px-3 pb-2 text-xs text-red-600">{{ sendError }}</p>
+            <div
+              v-if="sendErrorBanner"
+              class="mx-3 mb-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-3 text-rose-950"
+            >
+              <p class="text-sm font-bold leading-snug">
+                <i class="fa-solid fa-triangle-exclamation mr-1 text-rose-600" />
+                {{ sendErrorBanner.title }}
+              </p>
+              <p class="mt-1 text-sm leading-relaxed">{{ sendErrorBanner.message }}</p>
+              <p v-if="sendErrorBanner.action" class="mt-2 text-xs font-medium text-rose-800">
+                {{ sendErrorBanner.action }}
+              </p>
+              <p v-if="sendErrorBanner.code" class="mt-1 text-[11px] text-rose-700/80">
+                Kode Meta: {{ sendErrorBanner.code }}
+              </p>
+            </div>
+            <p v-else-if="sendError" class="px-3 pb-2 text-sm font-medium text-red-600">{{ sendError }}</p>
           </div>
         </template>
 
@@ -1384,6 +1442,8 @@ const replyText = ref('')
 const composerMode = ref('reply')
 const sending = ref(false)
 const sendError = ref('')
+const sendErrorBanner = ref(null)
+const dismissedDeliveryAlertKey = ref('')
 const messagesEl = ref(null)
 const composerEl = ref(null)
 const replyToMessage = ref(null)
@@ -1637,6 +1697,55 @@ const waWindowBanner = computed(() => {
   const m = Math.floor((left % (60 * 60 * 1000)) / (60 * 1000))
   return { expired: false, text: `Jendela percakapan WhatsApp: ±${h} jam ${m} menit lagi untuk balasan bebas (24 jam dari pesan terakhir pelanggan).` }
 })
+
+const latestFailedDelivery = computed(() => {
+  if (selectedConversation.value?.channel !== 'whatsapp') return null
+  const failed = [...localMessages.value]
+    .reverse()
+    .find((m) => m.direction === 'outbound' && m.status === 'failed' && m.delivery_error)
+  return failed?.delivery_error || null
+})
+
+const channelDeliveryAlert = computed(() => {
+  // Prioritas: error kirim langsung dari composer
+  if (sendErrorBanner.value) return null
+  const err = latestFailedDelivery.value
+  if (!err) return null
+  const key = `${selectedId.value || ''}:${err.code || ''}:${err.title || ''}`
+  if (dismissedDeliveryAlertKey.value === key) return null
+  return {
+    ...err,
+    _key: key,
+  }
+})
+
+function dismissChannelDeliveryAlert() {
+  if (channelDeliveryAlert.value?._key) {
+    dismissedDeliveryAlertKey.value = channelDeliveryAlert.value._key
+  }
+}
+
+function clearSendErrorState() {
+  sendError.value = ''
+  sendErrorBanner.value = null
+}
+
+function applySendErrorFromResponse(error) {
+  const data = error?.response?.data || {}
+  if (data.error_title || data.error_detail || data.error_category) {
+    sendErrorBanner.value = {
+      title: data.error_title || 'Gagal kirim WhatsApp',
+      message: data.error_detail || data.message || 'Terjadi error dari Meta WhatsApp API.',
+      action: data.error_action || null,
+      code: data.error_code || null,
+      category: data.error_category || null,
+    }
+    sendError.value = data.message || sendErrorBanner.value.title
+    return
+  }
+  sendErrorBanner.value = null
+  sendError.value = data.message || error?.message || 'Gagal mengirim.'
+}
 
 function channelIcon(channel) {
   if (channel === 'instagram') return 'fa-brands fa-instagram'
@@ -2031,7 +2140,8 @@ function selectConversation(id) {
   oldestMessageId.value = null
   stickScrollBottom.value = true
   aiMenuOpen.value = false
-  sendError.value = ''
+  clearSendErrorState()
+  dismissedDeliveryAlertKey.value = ''
   aiError.value = ''
   markConversationReadInList(id)
 
@@ -2205,8 +2315,9 @@ watch(
     selectedId.value = newId ?? null
     liveSelectedConversation.value = conv ?? null
     syncCrmFormFromConversation(conv)
-    sendError.value = ''
+    clearSendErrorState()
     if (newId !== prevId) {
+      dismissedDeliveryAlertKey.value = ''
       localMessagesConversationId.value = newId ?? null
       localMessages.value = sortMessages(props.messages || [])
       hasMoreOlder.value = !!props.messagesHasMoreOlder
@@ -2788,7 +2899,7 @@ async function submitComposer() {
   const tplMode = pendingTemplateSend.value?.message_mode
   const tplMediaOnly = tplMode === 'image' || tplMode === 'document'
   if (!body && pendingAttachments.value.length === 0 && !tplMediaOnly) return
-  sendError.value = ''
+  clearSendErrorState()
   const isInternal = composerMode.value === 'internal'
   const mentionIds = isInternal ? [...pendingMentionUserIds.value] : []
 
@@ -2865,7 +2976,7 @@ async function submitComposer() {
     scrollToBottom()
     kickPollInboxSoon()
   } catch (e) {
-    sendError.value = e.response?.data?.message || 'Gagal mengirim.'
+    applySendErrorFromResponse(e)
   } finally {
     sending.value = false
   }

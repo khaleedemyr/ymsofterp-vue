@@ -27,6 +27,7 @@ use App\Support\OmniLeadStages;
 use App\Services\Omni\OmniConversationComplaintService;
 use App\Services\Omni\OmnichannelInboxMediaService;
 use App\Services\Omni\OmnichannelInboxOutboundMediaService;
+use App\Support\MetaWhatsAppErrorPresenter;
 use App\Support\OmnichannelAuthorization;
 use App\Support\OmnichannelUserOption;
 use Illuminate\Http\JsonResponse;
@@ -632,7 +633,16 @@ class OmnichannelInboxController extends Controller
                 return response()->json(['message' => 'Channel belum didukung.'], 422);
             }
         } catch (RuntimeException $e) {
-            return response()->json(['message' => $e->getMessage()], 502);
+            $explained = MetaWhatsAppErrorPresenter::fromExceptionMessage($e->getMessage());
+
+            return response()->json([
+                'message' => $explained['title'].' — '.$explained['message'],
+                'error_code' => $explained['code'],
+                'error_category' => $explained['category'],
+                'error_title' => $explained['title'],
+                'error_detail' => $explained['message'],
+                'error_action' => $explained['action'],
+            ], 502);
         }
 
         $sentAt = now();
@@ -1209,6 +1219,29 @@ class OmnichannelInboxController extends Controller
             $messageType = 'story_reply';
         }
 
+        $deliveryError = null;
+        if ($message->status === 'failed') {
+            $errors = $payload['delivery_errors'] ?? null;
+            if (is_array($errors) && $errors !== []) {
+                $explained = MetaWhatsAppErrorPresenter::fromDeliveryErrors($errors);
+                $deliveryError = [
+                    'code' => $explained['code'],
+                    'category' => $explained['category'],
+                    'title' => $explained['title'],
+                    'message' => $explained['message'],
+                    'action' => $explained['action'],
+                ];
+            } else {
+                $deliveryError = [
+                    'code' => null,
+                    'category' => 'unknown',
+                    'title' => 'Pesan gagal terkirim',
+                    'message' => 'Meta menandai pesan ini gagal, tapi detail error tidak tersedia.',
+                    'action' => null,
+                ];
+            }
+        }
+
         return [
             'id' => $message->id,
             'direction' => $message->direction,
@@ -1222,6 +1255,7 @@ class OmnichannelInboxController extends Controller
             'media_mime' => $payload['media_mime'] ?? null,
             'mentioned_users' => $mentionedUsers,
             'story_reply' => $storyReply,
+            'delivery_error' => $deliveryError,
         ];
     }
 
@@ -1425,14 +1459,23 @@ class OmnichannelInboxController extends Controller
                 );
             }
         } catch (RuntimeException $e) {
+            $explained = MetaWhatsAppErrorPresenter::fromExceptionMessage($e->getMessage());
+            $payload = [
+                'message' => ($created !== [] ? 'Sebagian gambar terkirim, lalu gagal: ' : '')
+                    .$explained['title'].' — '.$explained['message'],
+                'error_code' => $explained['code'],
+                'error_category' => $explained['category'],
+                'error_title' => $explained['title'],
+                'error_detail' => $explained['message'],
+                'error_action' => $explained['action'],
+            ];
             if ($created !== []) {
-                return response()->json([
-                    'message' => 'Sebagian gambar terkirim, lalu gagal: '.$e->getMessage(),
-                    'messages' => $created,
-                ], 502);
+                $payload['messages'] = $created;
+
+                return response()->json($payload, 502);
             }
 
-            return response()->json(['message' => $e->getMessage()], 422);
+            return response()->json($payload, 502);
         }
 
         $conversation->update([
