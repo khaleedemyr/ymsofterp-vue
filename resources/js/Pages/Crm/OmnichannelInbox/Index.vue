@@ -1700,10 +1700,15 @@ const waWindowBanner = computed(() => {
 
 const latestFailedDelivery = computed(() => {
   if (selectedConversation.value?.channel !== 'whatsapp') return null
-  const failed = [...localMessages.value]
+  // Hanya alert jika outbound TERAKHIR masih gagal.
+  // Kalau sudah ada kiriman sukses setelahnya (billing beres / token diganti), jangan tampilkan banner lama.
+  const latestOutbound = [...localMessages.value]
     .reverse()
-    .find((m) => m.direction === 'outbound' && m.status === 'failed' && m.delivery_error)
-  return failed?.delivery_error || null
+    .find((m) => m.direction === 'outbound')
+  if (!latestOutbound || latestOutbound.status !== 'failed' || !latestOutbound.delivery_error) {
+    return null
+  }
+  return latestOutbound.delivery_error
 })
 
 const channelDeliveryAlert = computed(() => {
