@@ -125,7 +125,9 @@
 import { router } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 const props = defineProps({ payment: Object });
-function goBack() { router.visit('/food-payments'); }
+function goBack() {
+  router.visit('/food-payments', { preserveState: false, replace: false });
+}
 function formatDate(date) {
   if (!date) return '-';
   const d = new Date(date);

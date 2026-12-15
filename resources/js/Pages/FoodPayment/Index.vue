@@ -5,12 +5,13 @@
         <h1 class="text-2xl font-bold text-gray-800 flex items-center gap-2">
           <i class="fa-solid fa-money-check-dollar"></i> Food Payment
         </h1>
-        <Link
-          :href="route('food-payments.create')"
+        <button
+          type="button"
+          @click="goToCreate"
           class="bg-gradient-to-r from-blue-500 to-blue-700 text-white px-4 py-2 rounded-xl shadow-lg hover:shadow-2xl transition-all font-semibold"
         >
           + Buat Food Payment
-        </Link>
+        </button>
       </div>
       <div v-if="selectedIds.length > 0" class="flex flex-wrap gap-2 mb-4 items-center bg-blue-50 border border-blue-200 rounded-xl px-4 py-3">
         <span class="text-sm font-semibold text-blue-800 mr-2">{{ selectedIds.length }} dipilih</span>
@@ -234,12 +235,13 @@
 </template>
 
 <script setup>
-import { ref, watch, computed } from 'vue';
+import { ref, watch, computed, onMounted } from 'vue';
 import { router } from '@inertiajs/vue3';
-import { Link } from '@inertiajs/vue3';
 import axios from 'axios';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { useLoading } from '@/Composables/useLoading';
+
+const FILTER_STORAGE_KEY = 'foodPaymentFilters';
 
 const props = defineProps({
   payments: Object,
@@ -272,9 +274,52 @@ const filters = ref({
 });
 
 const isDataLoaded = ref(props.dataLoaded || false);
-const isLoading = ref(false);
+// Auto-load saat masuk menu: tampilkan spinner dulu, bukan pesan "Data Belum Dimuat"
+const isLoading = ref(!props.dataLoaded);
 const selectedIds = ref((props.selectedIds || []).map((id) => Number(id)));
 const selectionSyncing = ref(false);
+const skipFilterWatchSave = ref(false);
+
+function saveFilterState() {
+  try {
+    sessionStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify({
+      search: filters.value.search || '',
+      status: filters.value.status || '',
+      payment_type: filters.value.payment_type || '',
+      date_from: filters.value.date_from || '',
+      date_to: filters.value.date_to || '',
+      per_page: filters.value.per_page || 10,
+    }));
+  } catch (error) {
+    console.error('Failed to save food payment filters', error);
+  }
+}
+
+function restoreFilterState() {
+  try {
+    const raw = sessionStorage.getItem(FILTER_STORAGE_KEY);
+    if (!raw) return false;
+    const saved = JSON.parse(raw);
+    skipFilterWatchSave.value = true;
+    filters.value.search = saved.search || '';
+    filters.value.status = saved.status || '';
+    filters.value.payment_type = saved.payment_type || '';
+    filters.value.date_from = saved.date_from || getTodayDate();
+    filters.value.date_to = saved.date_to || getTodayDate();
+    filters.value.per_page = saved.per_page || 10;
+    skipFilterWatchSave.value = false;
+    return true;
+  } catch (error) {
+    console.error('Failed to restore food payment filters', error);
+    skipFilterWatchSave.value = false;
+    return false;
+  }
+}
+
+function hasPropsFilters() {
+  const f = props.filters || {};
+  return Boolean(f.search || f.status || f.payment_type || f.date_from || f.date_to || props.dataLoaded);
+}
 
 const pageIds = computed(() => (safePayments.value.data || []).map((p) => p.id));
 const isAllSelected = computed(() => pageIds.value.length > 0 && pageIds.value.every((id) => selectedIds.value.includes(id)));
@@ -396,14 +441,17 @@ const safePayments = computed(() => {
 watch(
   () => props.filters,
   (newFilters) => {
-    if (newFilters) {
-      filters.value.search = newFilters.search || '';
-      filters.value.status = newFilters.status || '';
-      filters.value.payment_type = newFilters.payment_type || '';
-      filters.value.date_from = newFilters.date_from || getTodayDate();
-      filters.value.date_to = newFilters.date_to || getTodayDate();
-      filters.value.per_page = newFilters.per_page || 10;
-    }
+    if (!newFilters) return;
+    // Jangan timpa filter lokal yang sudah di-restore kalau server belum kirim filter isi
+    if (!props.dataLoaded && !hasPropsFilters()) return;
+    skipFilterWatchSave.value = true;
+    filters.value.search = newFilters.search || '';
+    filters.value.status = newFilters.status || '';
+    filters.value.payment_type = newFilters.payment_type || '';
+    filters.value.date_from = newFilters.date_from || getTodayDate();
+    filters.value.date_to = newFilters.date_to || getTodayDate();
+    filters.value.per_page = newFilters.per_page || 10;
+    skipFilterWatchSave.value = false;
   },
   { immediate: true }
 );
@@ -424,6 +472,15 @@ watch(
   }
 );
 
+watch(
+  filters,
+  () => {
+    if (skipFilterWatchSave.value) return;
+    saveFilterState();
+  },
+  { deep: true }
+);
+
 function formatDate(date) {
   if (!date) return '-';
   const d = new Date(date);
@@ -436,6 +493,7 @@ function formatCurrency(value) {
 }
 
 function loadData() {
+  saveFilterState();
   isLoading.value = true;
   showLoading('Memuat data Food Payment...');
   
@@ -451,6 +509,7 @@ function loadData() {
   
   router.get('/food-payments', params, {
     preserveState: true,
+    preserveScroll: true,
     replace: true,
     onFinish: () => {
       isLoading.value = false;
@@ -461,27 +520,45 @@ function loadData() {
 
 // Load data automatically when pagination is used
 function goToPage(url) {
-  if (url) {
-    isLoading.value = true;
-    showLoading('Memuat data Food Payment...');
-    router.visit(url, { 
-      preserveState: true, 
-      replace: true,
-      onFinish: () => {
-        isLoading.value = false;
-        hideLoading();
-      }
-    });
-  }
+  if (!url) return;
+  saveFilterState();
+  isLoading.value = true;
+  showLoading('Memuat data Food Payment...');
+  router.visit(url, { 
+    preserveState: true,
+    preserveScroll: true,
+    replace: true,
+    onFinish: () => {
+      isLoading.value = false;
+      hideLoading();
+    }
+  });
+}
+
+function goToCreate() {
+  saveFilterState();
+  router.visit(route('food-payments.create'));
 }
 
 function goToEdit(id) {
+  saveFilterState();
   router.visit(`/food-payments/${id}/edit`);
 }
 
 function goToDetail(id) {
+  saveFilterState();
   router.visit(`/food-payments/${id}`);
 }
+
+onMounted(() => {
+  if (props.dataLoaded) {
+    saveFilterState();
+    return;
+  }
+
+  restoreFilterState();
+  loadData();
+});
 
 function confirmDelete(id) {
   if (!id) return;

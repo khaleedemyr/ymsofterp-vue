@@ -1477,11 +1477,11 @@ async function onSubmit() {
         // Success - check if we got JSON response or redirect
         if (res.data && res.data.success === true) {
           await Swal.fire('Berhasil', res.data.message || 'Data berhasil disimpan', 'success');
-          router.visit('/contra-bons');
+          router.visit('/contra-bons', { preserveState: false, replace: false });
         } else {
           // If no JSON response, assume success (redirect response)
           await Swal.fire('Berhasil', 'Data berhasil disimpan', 'success');
-          router.visit('/contra-bons');
+          router.visit('/contra-bons', { preserveState: false, replace: false });
         }
       } else {
         throw new Error('Unexpected response status: ' + res.status);
@@ -1653,7 +1653,7 @@ async function onSubmit() {
       onSuccess: async () => {
         await Swal.close();
         await Swal.fire('Berhasil', 'Data berhasil disimpan', 'success');
-        router.visit('/contra-bons');
+        router.visit('/contra-bons', { preserveState: false, replace: false });
       },
       onError: async (errors) => {
         console.error('Error saving contra bon:', errors);
@@ -1684,7 +1684,7 @@ async function onSubmit() {
       onSuccess: async () => {
         await Swal.close();
         await Swal.fire('Berhasil', 'Data berhasil disimpan', 'success');
-        router.visit('/contra-bons');
+        router.visit('/contra-bons', { preserveState: false, replace: false });
       },
       onError: async (errors) => {
         console.error('Error saving contra bon:', errors);
@@ -1714,7 +1714,7 @@ async function onSubmit() {
 }
 
 function goBack() {
-  router.visit('/contra-bons');
+  router.visit('/contra-bons', { preserveState: false, replace: false });
 }
 
 function toggleAllItems(event) {

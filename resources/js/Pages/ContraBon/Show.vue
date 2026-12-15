@@ -3,7 +3,7 @@
     <div class="py-12">
       <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
         <div class="mb-4 flex justify-between items-center">
-          <button @click="$inertia.visit('/contra-bons')" class="text-blue-500 hover:underline"><i class="fa fa-arrow-left"></i> Kembali</button>
+          <button @click="$inertia.visit('/contra-bons', { preserveState: false, replace: false })" class="text-blue-500 hover:underline"><i class="fa fa-arrow-left"></i> Kembali</button>
           <button 
             v-if="canEdit"
             @click="$inertia.visit(`/contra-bons/${contraBon.id}/edit`)" 

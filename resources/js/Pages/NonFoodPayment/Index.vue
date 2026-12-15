@@ -287,6 +287,8 @@ import { router } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { useLoading } from '@/Composables/useLoading';
 
+const FILTER_STORAGE_KEY = 'nonFoodPaymentFilters';
+
 const props = defineProps({
   payments: Object,
   suppliers: Array,
@@ -313,13 +315,51 @@ const filters = ref({
 // Track apakah data sudah di-load
 const isDataLoaded = ref(props.dataLoaded || false);
 
-// Track loading state (local untuk UI di halaman ini)
-const isLoading = ref(false);
+// Auto-load saat masuk menu: tampilkan spinner dulu
+const isLoading = ref(!props.dataLoaded);
 
 // Global loading untuk spinner overlay
 const { showLoading, hideLoading } = useLoading();
 
 const selectedIds = ref([]);
+const skipFilterWatchSave = ref(false);
+
+function saveFilterState() {
+  try {
+    sessionStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify({ ...filters.value }));
+  } catch (error) {
+    console.error('Failed to save non food payment filters', error);
+  }
+}
+
+function restoreFilterState() {
+  try {
+    const raw = sessionStorage.getItem(FILTER_STORAGE_KEY);
+    if (!raw) return false;
+    const saved = JSON.parse(raw);
+    skipFilterWatchSave.value = true;
+    filters.value.supplier = saved.supplier || '';
+    filters.value.status = saved.status || '';
+    filters.value.payment_method = saved.payment_method || '';
+    filters.value.date_from = saved.date_from || today;
+    filters.value.date_to = saved.date_to || today;
+    filters.value.search = saved.search || '';
+    filters.value.per_page = saved.per_page || '10';
+    skipFilterWatchSave.value = false;
+    return true;
+  } catch (error) {
+    console.error('Failed to restore non food payment filters', error);
+    skipFilterWatchSave.value = false;
+    return false;
+  }
+}
+
+function hasPropsFilters() {
+  const f = props.filters || {};
+  return Boolean(
+    f.search || f.status || f.payment_method || f.supplier || f.date_from || f.date_to || props.dataLoaded
+  );
+}
 
 const pageIds = computed(() => (props.payments?.data || []).map((p) => p.id));
 const isAllSelected = computed(() => pageIds.value.length > 0 && pageIds.value.every((id) => selectedIds.value.includes(id)));
@@ -358,19 +398,46 @@ function exportBulkExcel() {
   window.location.href = `/non-food-payments/export-bulk-excel?ids=${ids}`;
 }
 
+watch(
+  () => props.filters,
+  (newFilters) => {
+    if (!newFilters) return;
+    if (!props.dataLoaded && !hasPropsFilters()) return;
+    skipFilterWatchSave.value = true;
+    filters.value.supplier = newFilters.supplier || '';
+    filters.value.status = newFilters.status || '';
+    filters.value.payment_method = newFilters.payment_method || '';
+    filters.value.date_from = newFilters.date_from || today;
+    filters.value.date_to = newFilters.date_to || today;
+    filters.value.search = newFilters.search || '';
+    filters.value.per_page = newFilters.per_page || '10';
+    skipFilterWatchSave.value = false;
+  },
+  { immediate: true }
+);
+
 // Watch perubahan props.dataLoaded
 watch(() => props.dataLoaded, (newVal) => {
   isDataLoaded.value = newVal;
-  isLoading.value = false; // Stop loading setelah data loaded
+  if (newVal) isLoading.value = false;
 }, { immediate: true });
 
 // Update isDataLoaded saat payments ada data
 watch(() => props.payments?.data?.length, (newVal) => {
   if (newVal && newVal > 0) {
     isDataLoaded.value = true;
-    isLoading.value = false; // Stop loading setelah data loaded
+    isLoading.value = false;
   }
 }, { immediate: true });
+
+watch(
+  filters,
+  () => {
+    if (skipFilterWatchSave.value) return;
+    saveFilterState();
+  },
+  { deep: true }
+);
 
 function formatDate(date) {
   if (!date) return '-';
@@ -433,25 +500,35 @@ function getPaymentMethodText(method) {
 }
 
 function goToPage(url) {
-  if (url) router.visit(url, { preserveState: true, replace: true });
+  if (!url) return;
+  saveFilterState();
+  isLoading.value = true;
+  showLoading('Memuat Data Non Food Payment...', 'Mohon tunggu sebentar');
+  router.visit(url, {
+    preserveState: true,
+    preserveScroll: true,
+    replace: true,
+    onFinish: () => {
+      isLoading.value = false;
+      hideLoading();
+    }
+  });
 }
 
 function loadData() {
-  // Set loading state (local dan global)
+  saveFilterState();
   isLoading.value = true;
-  isDataLoaded.value = true;
   showLoading('Memuat Data Non Food Payment...', 'Mohon tunggu sebentar');
   
   router.get('/non-food-payments', { ...filters.value, load_data: true }, { 
-    preserveState: true, 
+    preserveState: true,
+    preserveScroll: true,
     replace: true,
     onFinish: () => {
-      // Stop loading setelah request selesai (success atau error)
       isLoading.value = false;
       hideLoading();
     },
     onError: () => {
-      // Stop loading jika ada error
       isLoading.value = false;
       hideLoading();
     }
@@ -459,20 +536,32 @@ function loadData() {
 }
 
 function goToCreatePage() {
+  saveFilterState();
   router.get('/non-food-payments/create');
 }
 
 function viewPayment(payment) {
   if (payment && payment.id) {
+    saveFilterState();
     router.get(`/non-food-payments/${payment.id}`);
   }
 }
 
 function editPayment(payment) {
   if (payment && payment.id) {
+    saveFilterState();
     router.get(`/non-food-payments/${payment.id}/edit`);
   }
 }
+
+onMounted(() => {
+  if (props.dataLoaded) {
+    saveFilterState();
+    return;
+  }
+  restoreFilterState();
+  loadData();
+});
 
 function deletePayment(payment) {
   if (payment && payment.id) {

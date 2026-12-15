@@ -833,7 +833,7 @@ function getPaymentMethodText(method) {
 }
 
 function goBack() {
-  router.get('/non-food-payments');
+  router.get('/non-food-payments', {}, { preserveState: false, replace: false });
 }
 
 function editPayment() {

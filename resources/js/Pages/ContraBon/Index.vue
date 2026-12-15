@@ -5,12 +5,13 @@
         <h1 class="text-2xl font-bold text-gray-800 flex items-center gap-2">
           <i class="fa-solid fa-file-invoice"></i> Contra Bon
         </h1>
-        <Link
-          :href="route('contra-bons.create')"
+        <button
+          type="button"
+          @click="goToCreate"
           class="bg-gradient-to-r from-blue-500 to-blue-700 text-white px-4 py-2 rounded-xl shadow-lg hover:shadow-2xl transition-all font-semibold"
         >
           + Buat Contra Bon
-        </Link>
+        </button>
       </div>
       <div class="flex flex-wrap gap-3 mb-4 items-center">
         <!-- Search Box -->
@@ -211,9 +212,10 @@
 <script setup>
 import { ref, watch, onMounted, computed } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
-import { Link } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { useLoading } from '@/Composables/useLoading';
+
+const FILTER_STORAGE_KEY = 'contraBonFilters';
 
 const props = defineProps({
   contraBons: Object,
@@ -251,7 +253,41 @@ const filters = ref({
 });
 
 const isDataLoaded = ref(props.dataLoaded || false);
-const isLoading = ref(false);
+const isLoading = ref(!props.dataLoaded);
+const skipFilterWatchSave = ref(false);
+
+function saveFilterState() {
+  try {
+    sessionStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify({ ...filters.value }));
+  } catch (error) {
+    console.error('Failed to save contra bon filters', error);
+  }
+}
+
+function restoreFilterState() {
+  try {
+    const raw = sessionStorage.getItem(FILTER_STORAGE_KEY);
+    if (!raw) return false;
+    const saved = JSON.parse(raw);
+    skipFilterWatchSave.value = true;
+    filters.value.search = saved.search || '';
+    filters.value.status = saved.status || '';
+    filters.value.date_from = saved.date_from || getTodayDate();
+    filters.value.date_to = saved.date_to || getTodayDate();
+    filters.value.per_page = saved.per_page || 10;
+    skipFilterWatchSave.value = false;
+    return true;
+  } catch (error) {
+    console.error('Failed to restore contra bon filters', error);
+    skipFilterWatchSave.value = false;
+    return false;
+  }
+}
+
+function hasPropsFilters() {
+  const f = props.filters || {};
+  return Boolean(f.search || f.status || f.date_from || f.date_to || props.dataLoaded);
+}
 
 // Ensure contraBons is always an object with data property
 const safeContraBons = computed(() => {
@@ -297,13 +333,15 @@ const to = computed({
 watch(
   () => props.filters,
   (newFilters) => {
-    if (newFilters) {
-      filters.value.search = newFilters.search || '';
-      filters.value.status = newFilters.status || '';
-      filters.value.date_from = newFilters.date_from || getTodayDate();
-      filters.value.date_to = newFilters.date_to || getTodayDate();
-      filters.value.per_page = newFilters.per_page || 10;
-    }
+    if (!newFilters) return;
+    if (!props.dataLoaded && !hasPropsFilters()) return;
+    skipFilterWatchSave.value = true;
+    filters.value.search = newFilters.search || '';
+    filters.value.status = newFilters.status || '';
+    filters.value.date_from = newFilters.date_from || getTodayDate();
+    filters.value.date_to = newFilters.date_to || getTodayDate();
+    filters.value.per_page = newFilters.per_page || 10;
+    skipFilterWatchSave.value = false;
   },
   { immediate: true }
 );
@@ -314,6 +352,15 @@ watch(
     isDataLoaded.value = loaded || false;
   },
   { immediate: true }
+);
+
+watch(
+  filters,
+  () => {
+    if (skipFilterWatchSave.value) return;
+    saveFilterState();
+  },
+  { deep: true }
 );
 
 function formatDate(date) {
@@ -360,6 +407,7 @@ function getSourceNumberBadgeClass(number, sourceTypes) {
 }
 
 function loadData() {
+  saveFilterState();
   isLoading.value = true;
   showLoading('Memuat data Contra Bon...');
   
@@ -374,6 +422,7 @@ function loadData() {
   
   router.get('/contra-bons', params, {
     preserveState: true,
+    preserveScroll: true,
     replace: true,
     onFinish: () => {
       isLoading.value = false;
@@ -382,29 +431,34 @@ function loadData() {
   });
 }
 
-// Load data automatically when pagination is used
 function goToPage(url) {
-  if (url) {
-    isLoading.value = true;
-    showLoading('Memuat data Contra Bon...');
-    router.visit(url, { 
-      preserveState: true, 
-      replace: true,
-      onFinish: () => {
-        isLoading.value = false;
-        hideLoading();
-      }
-    });
-  }
+  if (!url) return;
+  saveFilterState();
+  isLoading.value = true;
+  showLoading('Memuat data Contra Bon...');
+  router.visit(url, { 
+    preserveState: true,
+    preserveScroll: true,
+    replace: true,
+    onFinish: () => {
+      isLoading.value = false;
+      hideLoading();
+    }
+  });
 }
 
-// goToPage sudah di-update di atas
+function goToCreate() {
+  saveFilterState();
+  router.visit(route('contra-bons.create'));
+}
 
 function goToEdit(id) {
+  saveFilterState();
   router.visit(`/contra-bons/${id}/edit`);
 }
 
 function goToDetail(id) {
+  saveFilterState();
   router.visit(`/contra-bons/${id}`);
 }
 
@@ -443,7 +497,7 @@ function confirmDelete(id) {
   });
 }
 
-// Handle flash messages on page load
+// Handle flash messages on page load + auto restore/load filters
 onMounted(() => {
   import('sweetalert2').then(({ default: Swal }) => {
     if (page.props.flash?.success) {
@@ -453,5 +507,13 @@ onMounted(() => {
       Swal.fire('Gagal', page.props.flash.error, 'error');
     }
   });
+
+  if (props.dataLoaded) {
+    saveFilterState();
+    return;
+  }
+
+  restoreFilterState();
+  loadData();
 });
 </script> 

@@ -1067,8 +1067,8 @@ function deselectAllContraBons() {
   form.value.selected_contra_bon_ids = [];
 }
 
-function goBack() { 
-  router.visit('/food-payments'); 
+function goBack() {
+  router.visit('/food-payments', { preserveState: false, replace: false });
 }
 
 function onFileChange(e) {
@@ -1322,7 +1322,7 @@ async function confirmSubmit() {
     });
 
     Swal.fire('Berhasil', isEditMode.value ? 'Data berhasil diperbarui' : 'Data berhasil disimpan', 'success').then(() => {
-      router.visit('/food-payments');
+      router.visit('/food-payments', { preserveState: false, replace: false });
     });
   } catch (error) {
     Swal.close();
