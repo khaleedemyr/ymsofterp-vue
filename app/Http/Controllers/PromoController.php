@@ -205,6 +205,8 @@ class PromoController extends Controller
 
             return redirect()->route('promos.index')
                 ->with('success', 'Promo berhasil ditambahkan');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            throw $e;
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error('Failed to store promo: ' . $e->getMessage());
@@ -266,19 +268,11 @@ class PromoController extends Controller
             })
             ->values();
         $regions = \App\Models\Region::where('status', 'active')->select('id', 'name')->get();
-    
-        // Prepare promo data with relationships
-        $promoData = [
-            'regions' => $promo->regions->map(fn($r) => ['id' => $r->id, 'name' => $r->name])->values(),
-            'outlets' => $promo->outlets->map(fn($o) => ['id' => $o->id_outlet, 'name' => $o->nama_outlet])->values(),
-            'categories' => $promo->categories->map(fn($c) => ['id' => $c->id, 'name' => $c->name])->values(),
-            'items' => $promo->items->map(fn($i) => ['id' => $i->id, 'name' => $i->name])->values(),
-            'buy_items' => $promo->bogoItems->map(fn($b) => ['id' => $b->buyItem->id, 'name' => $b->buyItem->name])->values(),
-            'get_items' => $promo->bogoItems->map(fn($b) => ['id' => $b->getItem->id, 'name' => $b->getItem->name])->values(),
-        ] + $promo->toArray();
-    
+
+        // Use transformPromoDetail so dates are Y-m-d (HTML input type=date),
+        // not ISO datetime from toArray() which leaves date fields blank in the browser.
         return Inertia::render('Promos/Form', [
-            'promo' => $promoData,
+            'promo' => $this->transformPromoDetail($promo),
             'categories' => $categories,
             'items' => $items,
             'outlets' => $outlets,
@@ -289,150 +283,135 @@ class PromoController extends Controller
 
     public function update(Request $request, Promo $promo)
     {
-        try {
-            $validated = $request->validate([
-                'name' => 'required|string|max:255',
-                'code' => 'required|string|max:50|unique:promos,code,' . $promo->id,
-                'type' => 'required|in:percent,nominal,bundle,bogo,harga_coret,bill_discount_percent,bill_discount_nominal',
-                'value' => 'required_if:type,percent,nominal,bundle,bill_discount_percent,bill_discount_nominal|nullable|numeric|min:0',
-                'max_discount' => 'nullable|numeric|min:0',
-                'is_multiple' => 'required|in:Yes,No',
-                'min_transaction' => 'nullable|numeric|min:0',
-                'max_transaction' => 'nullable|numeric|min:0',
-                'start_date' => 'required|date',
-                'end_date' => 'required|date|after_or_equal:start_date',
-                'start_time' => 'nullable|string',
-                'end_time' => 'nullable|string',
-                'days' => 'nullable|array',
-                'days.*' => 'in:Senin,Selasa,Rabu,Kamis,Jumat,Sabtu,Minggu',
-                'description' => 'nullable|string',
-                'terms' => 'nullable|string',
-                'need_member' => 'required|in:Yes,No',
-                'all_tiers' => 'nullable|boolean',
-                'tiers' => 'nullable|array',
-                'tiers.*' => 'in:Silver,Loyal,Elite',
-                'banner' => 'nullable|image|mimes:jpeg,png,jpg|max:2048',
-                'by_type' => 'required_if:type,percent,nominal,bundle,bogo,harga_coret|nullable|in:kategori,item',
-                'categories' => 'required_if:by_type,kategori|array',
-                'items' => 'required_if:by_type,item|array',
-                'outlets' => 'required_if:outlet_type,outlet|array',
-                'regions' => 'required_if:outlet_type,region|array',
-                'buy_items' => 'required_if:type,bogo|array',
-                'get_items' => 'required_if:type,bogo|array',
-                'item_prices' => 'required_if:type,harga_coret|array',
-                'status' => 'required|in:active,inactive'
-            ]);
-            
-            // Handle tier logic: if all_tiers is true, set tiers to empty array
-            // Convert all_tiers to boolean (handle string "true"/"false" or "1"/"0")
-            if (isset($validated['all_tiers'])) {
-                $validated['all_tiers'] = filter_var($validated['all_tiers'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
-                if ($validated['all_tiers'] === null) {
-                    $validated['all_tiers'] = false;
-                }
-                
-                if ($validated['all_tiers']) {
-                    $validated['tiers'] = [];
-                } else {
-                    // Ensure tiers is an array
-                    if (isset($validated['tiers']) && !is_array($validated['tiers'])) {
-                        $validated['tiers'] = [];
-                    } elseif (!isset($validated['tiers'])) {
-                        $validated['tiers'] = [];
-                    }
-                }
-            } else {
-                // If all_tiers is not set, default to false
-                $validated['all_tiers'] = false;
-                if (!isset($validated['tiers'])) {
-                    $validated['tiers'] = [];
-                }
-            }
+        // Normalize FormData quirks before validate (empty arrays / time objects / booleans as strings)
+        $request->merge([
+            'code' => $request->input('code', $promo->code),
+            'outlet_type' => $request->input('outlet_type', $promo->regions()->exists() ? 'region' : 'outlet'),
+            'by_type' => $request->input('by_type', $promo->categories()->exists() ? 'kategori' : 'item'),
+            'all_tiers' => $this->normalizeBool($request->input('all_tiers', false)),
+            'start_time' => $this->normalizeTimeValue($request->input('start_time')),
+            'end_time' => $this->normalizeTimeValue($request->input('end_time')),
+            'regions' => array_values(array_filter(array_map('intval', (array) $request->input('regions', [])))),
+            'outlets' => array_values(array_filter(array_map('intval', (array) $request->input('outlets', [])))),
+            'categories' => array_values(array_filter(array_map('intval', (array) $request->input('categories', [])))),
+            'items' => array_values(array_filter(array_map('intval', (array) $request->input('items', [])))),
+            'buy_items' => array_values(array_filter(array_map('intval', (array) $request->input('buy_items', [])))),
+            'get_items' => array_values(array_filter(array_map('intval', (array) $request->input('get_items', [])))),
+            'days' => array_values(array_filter((array) $request->input('days', []))),
+            'tiers' => array_values(array_filter((array) $request->input('tiers', []))),
+        ]);
 
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'code' => 'nullable|string|max:50|unique:promos,code,'.$promo->id,
+            'type' => 'required|in:percent,nominal,bundle,bogo,harga_coret,bill_discount_percent,bill_discount_nominal',
+            'value' => 'required_if:type,percent,nominal,bundle,bill_discount_percent,bill_discount_nominal|nullable|numeric|min:0',
+            'max_discount' => 'nullable|numeric|min:0',
+            'is_multiple' => 'required|in:Yes,No',
+            'min_transaction' => 'nullable|numeric|min:0',
+            'max_transaction' => 'nullable|numeric|min:0',
+            'start_date' => 'required|date',
+            'end_date' => 'required|date|after_or_equal:start_date',
+            'start_time' => 'nullable|string',
+            'end_time' => 'nullable|string',
+            'days' => 'nullable|array',
+            'days.*' => 'in:Senin,Selasa,Rabu,Kamis,Jumat,Sabtu,Minggu',
+            'description' => 'nullable|string',
+            'terms' => 'nullable|string',
+            'need_member' => 'required|in:Yes,No',
+            'all_tiers' => 'nullable|boolean',
+            'tiers' => 'nullable|array',
+            'tiers.*' => 'in:Silver,Loyal,Elite',
+            'banner' => 'nullable|image|mimes:jpeg,png,jpg|max:2048',
+            'by_type' => 'required_if:type,percent,nominal,bundle,bogo,harga_coret|nullable|in:kategori,item',
+            'outlet_type' => 'required|in:region,outlet',
+            'categories' => 'required_if:by_type,kategori|array',
+            'items' => 'required_if:by_type,item|array',
+            'outlets' => 'required_if:outlet_type,outlet|array',
+            'regions' => 'required_if:outlet_type,region|array',
+            'buy_items' => 'required_if:type,bogo|array',
+            'get_items' => 'required_if:type,bogo|array',
+            'item_prices' => 'required_if:type,harga_coret|array',
+            'status' => 'required|in:active,inactive',
+        ]);
+
+        if (empty($validated['code'])) {
+            $validated['code'] = $promo->code;
+        }
+
+        $validated['all_tiers'] = $this->normalizeBool($validated['all_tiers'] ?? false);
+        if ($validated['all_tiers']) {
+            $validated['tiers'] = [];
+        } else {
+            $validated['tiers'] = array_values($validated['tiers'] ?? []);
+        }
+
+        try {
             DB::beginTransaction();
 
-            // Handle banner upload
             if ($request->hasFile('banner')) {
-                // Delete old banner if exists
                 if ($promo->banner) {
                     Storage::disk('public')->delete($promo->banner);
                 }
-                $banner = $request->file('banner');
-                $bannerPath = $banner->store('promo-banners', 'public');
-                $validated['banner'] = $bannerPath;
+                $validated['banner'] = $request->file('banner')->store('promo-banners', 'public');
             }
 
-            // Log data sebelum update untuk debugging
-            \Log::info('Updating promo', [
-                'promo_id' => $promo->id,
-                'all_tiers' => $validated['all_tiers'] ?? null,
-                'tiers' => $validated['tiers'] ?? null,
-                'all_tiers_type' => gettype($validated['all_tiers'] ?? null),
-                'tiers_type' => gettype($validated['tiers'] ?? null),
-            ]);
-            
-            // Update promo
-            $promo->update($validated);
-            
-            // Log data setelah update untuk debugging
-            $promo->refresh();
-            \Log::info('Promo updated', [
-                'promo_id' => $promo->id,
-                'all_tiers' => $promo->all_tiers,
-                'tiers' => $promo->tiers,
-            ]);
+            // Only persist real columns — relation keys must not hit update()
+            $promo->update(collect($validated)->only((new Promo)->getFillable())->all());
 
-            // Sync relationships
             if ($request->type !== 'bill_discount_percent' && $request->type !== 'bill_discount_nominal') {
-                if ($request->by_type === 'kategori') {
-                    $promo->categories()->sync($request->categories);
-                    $promo->items()->sync([]); 
-                } else if ($request->by_type === 'item') {
-                    $promo->items()->sync($request->items);
+                if ($request->input('by_type') === 'kategori') {
+                    $promo->categories()->sync($request->input('categories', []));
+                    $promo->items()->sync([]);
+                } elseif ($request->input('by_type') === 'item') {
+                    $promo->items()->sync($request->input('items', []));
                     $promo->categories()->sync([]);
                 }
             }
 
-            if ($request->outlet_type === 'region') {
-                $promo->regions()->sync($request->regions);
+            if ($request->input('outlet_type') === 'region') {
+                $promo->regions()->sync($request->input('regions', []));
                 $promo->outlets()->sync([]);
             } else {
-                $promo->outlets()->sync($request->outlets);
+                $promo->outlets()->sync($request->input('outlets', []));
                 $promo->regions()->sync([]);
             }
 
-            // Sync BOGO items
             if ($request->type === 'bogo') {
-                $promo->bogoItems()->delete(); // Hapus yang lama
-                $buyItems = $request->buy_items;
-                $getItems = $request->get_items;
+                $promo->bogoItems()->delete();
+                $buyItems = $request->input('buy_items', []);
+                $getItems = $request->input('get_items', []);
                 if (count($buyItems) === count($getItems)) {
                     foreach ($buyItems as $index => $buyItemId) {
                         $promo->bogoItems()->create([
                             'buy_item_id' => $buyItemId,
-                            'get_item_id' => $getItems[$index]
+                            'get_item_id' => $getItems[$index],
                         ]);
                     }
                 }
             }
 
-            // Sync Item Prices
             if ($request->type === 'harga_coret') {
-                $promo->itemPrices()->delete(); // Hapus yang lama
-                $itemPrices = $request->item_prices;
-                foreach ($itemPrices as $price) {
+                $promo->itemPrices()->delete();
+                foreach ((array) $request->input('item_prices', []) as $price) {
                     $promo->itemPrices()->create($price);
                 }
             }
 
             DB::commit();
 
-            return redirect()->route('promos.index')
+            return redirect()->route('promos.show', $promo->id)
                 ->with('success', 'Promo berhasil diupdate');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            throw $e;
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error('Failed to update promo: ' . $e->getMessage());
-            return back()->with('error', 'Gagal mengupdate promo: ' . $e->getMessage());
+            Log::error('Failed to update promo: '.$e->getMessage(), [
+                'promo_id' => $promo->id,
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return back()->withInput()->with('error', 'Gagal mengupdate promo: '.$e->getMessage());
         }
     }
 
@@ -827,6 +806,35 @@ class PromoController extends Controller
             if (in_array($normalized, ['0', 'false', 'no', 'off', ''], true)) return false;
         }
         return false;
+    }
+
+    /**
+     * VueTimepicker may send {HH, mm} or "HH:mm" / "HH:mm:ss" via FormData.
+     */
+    private function normalizeTimeValue($value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if (is_array($value)) {
+            $hh = str_pad((string) ($value['HH'] ?? $value['hh'] ?? '00'), 2, '0', STR_PAD_LEFT);
+            $mm = str_pad((string) ($value['mm'] ?? $value['MM'] ?? '00'), 2, '0', STR_PAD_LEFT);
+
+            return "{$hh}:{$mm}:00";
+        }
+
+        if (is_string($value)) {
+            $value = trim($value);
+            if (preg_match('/^\d{2}:\d{2}$/', $value)) {
+                return $value.':00';
+            }
+            if (preg_match('/^\d{2}:\d{2}:\d{2}$/', $value)) {
+                return $value;
+            }
+        }
+
+        return is_scalar($value) ? (string) $value : null;
     }
 
     private function transformPromoSummary(Promo $promo): array

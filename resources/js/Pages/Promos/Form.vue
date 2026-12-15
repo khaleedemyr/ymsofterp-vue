@@ -8,6 +8,11 @@
           <input v-model="form.name" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:ring-pink-500 focus:border-pink-500" required maxlength="100" />
         </div>
         <div>
+          <label class="block text-sm font-medium text-gray-700">Kode Promo</label>
+          <input v-model="form.code" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:ring-pink-500 focus:border-pink-500 font-mono uppercase" maxlength="50" :readonly="isEdit" />
+          <p class="mt-1 text-sm text-gray-500">{{ isEdit ? 'Kode tidak diubah saat edit.' : 'Kosongkan untuk generate otomatis.' }}</p>
+        </div>
+        <div>
           <label class="block text-sm font-medium text-gray-700">Tipe Promo</label>
           <select v-model="form.type" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:ring-pink-500 focus:border-pink-500">
             <option value="percent">Diskon Persen</option>
@@ -266,16 +271,53 @@ function parseAllTiers(allTiers) {
   return false;
 }
 
+function toDateInputValue(value) {
+  if (!value) return '';
+  const s = String(value);
+  // Already Y-m-d
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  // ISO / datetime → take date part
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : '';
+}
+
+/** VueTimepicker (format HH:mm) expects { HH, mm } or '' */
+function toTimePickerValue(value) {
+  if (!value) return '';
+  if (typeof value === 'object' && value !== null) {
+    return {
+      HH: String(value.HH ?? value.hh ?? '00').padStart(2, '0'),
+      mm: String(value.mm ?? value.MM ?? '00').padStart(2, '0'),
+    };
+  }
+  const s = String(value);
+  const m = s.match(/^(\d{2}):(\d{2})/);
+  return m ? { HH: m[1], mm: m[2] } : '';
+}
+
+function toTimeInputValue(value) {
+  if (!value) return '';
+  if (typeof value === 'object' && value !== null) {
+    const hh = String(value.HH ?? value.hh ?? '00').padStart(2, '0');
+    const mm = String(value.mm ?? value.MM ?? '00').padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
+  const s = String(value);
+  const m = s.match(/^(\d{2}):(\d{2})/);
+  return m ? `${m[1]}:${m[2]}` : '';
+}
+
 const form = ref({
   name: props.promo?.name || '',
+  code: props.promo?.code || '',
   type: props.promo?.type || 'percent',
   value: props.promo?.value || '',
   min_transaction: props.promo?.min_transaction || '',
   max_transaction: props.promo?.max_transaction || '',
-  start_date: props.promo?.start_date || '',
-  end_date: props.promo?.end_date || '',
-  start_time: props.promo?.start_time || '',
-  end_time: props.promo?.end_time || '',
+  start_date: toDateInputValue(props.promo?.start_date),
+  end_date: toDateInputValue(props.promo?.end_date),
+  start_time: toTimePickerValue(props.promo?.start_time),
+  end_time: toTimePickerValue(props.promo?.end_time),
   days: props.promo?.days || [],
   description: props.promo?.description || '',
   terms: props.promo?.terms || '',
@@ -396,40 +438,75 @@ const submit = async () => {
   
   loading.value = true;
   
-  // Memproses data untuk dikirim
-  const data = {
-    ...form.value,
-    by_type: byType.value,
-    outlet_type: outletType.value,
-    categories: form.value.categories.map(c => c.id),
-    items: form.value.items.map(i => i.id),
-    outlets: form.value.outlets.map(o => o.id),
-    regions: form.value.regions.map(r => r.id),
-    buy_items: form.value.buy_items.map(i => i.id),
-    get_items: form.value.get_items.map(i => i.id),
-    item_prices: itemPriceRows.value,
-    tiers: form.value.all_tiers ? [] : form.value.tiers, // Jika all_tiers true, kirim array kosong
-    all_tiers: form.value.all_tiers,
+  const normalizeTime = (t) => {
+    if (!t) return '';
+    if (typeof t === 'object') {
+      const hh = String(t.HH ?? t.hh ?? '00').padStart(2, '0');
+      const mm = String(t.mm ?? t.MM ?? '00').padStart(2, '0');
+      return `${hh}:${mm}`;
+    }
+    return toTimeInputValue(t);
   };
 
+  // Memproses data untuk dikirim
+  const data = {
+    name: form.value.name,
+    code: form.value.code || '',
+    type: form.value.type,
+    value: form.value.value,
+    max_discount: form.value.max_discount === '' ? null : form.value.max_discount,
+    is_multiple: form.value.is_multiple,
+    min_transaction: form.value.min_transaction === '' ? null : form.value.min_transaction,
+    max_transaction: form.value.max_transaction === '' ? null : form.value.max_transaction,
+    start_date: toDateInputValue(form.value.start_date),
+    end_date: toDateInputValue(form.value.end_date),
+    start_time: normalizeTime(form.value.start_time),
+    end_time: normalizeTime(form.value.end_time),
+    days: form.value.days || [],
+    description: form.value.description || '',
+    terms: form.value.terms || '',
+    need_member: form.value.need_member,
+    status: form.value.status,
+    by_type: byType.value,
+    outlet_type: outletType.value,
+    categories: (form.value.categories || []).map((c) => c.id ?? c),
+    items: (form.value.items || []).map((i) => i.id ?? i),
+    outlets: (form.value.outlets || []).map((o) => o.id ?? o),
+    regions: (form.value.regions || []).map((r) => r.id ?? r),
+    buy_items: (form.value.buy_items || []).map((i) => i.id ?? i),
+    get_items: (form.value.get_items || []).map((i) => i.id ?? i),
+    item_prices: itemPriceRows.value,
+    tiers: form.value.all_tiers ? [] : form.value.tiers,
+    all_tiers: form.value.all_tiers ? 1 : 0,
+  };
+
+  // Keep existing banner path unless a new File is chosen
+  if (form.value.banner instanceof File) {
+    data.banner = form.value.banner;
+  }
+
   const url = props.isEdit ? route('promos.update', { promo: props.promo.id }) : route('promos.store');
-  // Gunakan _method 'PUT' untuk update jika form dikirim via POST
   if (props.isEdit) {
     data._method = 'PUT';
   }
 
   router.post(url, data, {
-    forceFormData: true, // Penting untuk upload file
-    onSuccess: () => {
-      Swal.fire('Sukses!', 'Data promo berhasil disimpan.', 'success');
+    forceFormData: true,
+    onSuccess: (page) => {
+      const flashError = page?.props?.flash?.error;
+      if (flashError) {
+        Swal.fire('Gagal', flashError, 'error');
+        return;
+      }
+      Swal.fire('Sukses!', page?.props?.flash?.success || 'Data promo berhasil disimpan.', 'success');
     },
     onError: (errors) => {
-      let errorMessages = Object.values(errors).join('<br>');
-      Swal.fire('Gagal', errorMessages, 'error');
+      const errorMessages = Object.values(errors).flat().join('<br>');
+      Swal.fire('Gagal', errorMessages || 'Validasi gagal', 'error');
     },
     onFinish: () => {
       loading.value = false;
-    }
+    },
   });
 };
 
