@@ -100,6 +100,9 @@ class ContentPlan extends Model
         'remarks',
         'pic_remarks',
         'workflow_status',
+        'is_done',
+        'done_at',
+        'done_by',
         'created_by',
         'submitted_at',
         'approved_at',
@@ -115,6 +118,8 @@ class ContentPlan extends Model
         'actual_post_links' => 'array',
         'submitted_at' => 'datetime',
         'approved_at' => 'datetime',
+        'is_done' => 'boolean',
+        'done_at' => 'datetime',
     ];
 
     public function brand(): BelongsTo

@@ -18,6 +18,13 @@
             Dashboard
           </Link>
           <Link
+            :href="route('content-plans.pic-colors')"
+            class="inline-flex items-center gap-2 bg-white border border-amber-200 text-amber-700 px-4 py-2 rounded-lg shadow-sm hover:bg-amber-50 transition"
+          >
+            <i class="fa-solid fa-palette"></i>
+            Warna PIC
+          </Link>
+          <Link
             :href="route('content-plans.create')"
             class="inline-flex items-center gap-2 bg-violet-600 text-white px-4 py-2 rounded-lg shadow hover:bg-violet-700 transition"
           >
@@ -79,11 +86,34 @@
             <tr v-if="!records.data?.length">
               <td colspan="12" class="px-4 py-8 text-center text-gray-500">Belum ada Tasking Plan.</td>
             </tr>
-            <tr v-for="row in records.data" :key="row.id" class="border-b hover:bg-violet-50/40 align-top">
-              <td class="px-4 py-3 font-medium whitespace-nowrap">{{ row.number }}</td>
+            <tr
+              v-for="row in records.data"
+              :key="row.id"
+              class="border-b align-top transition-colors"
+              :class="row.is_done ? '' : 'hover:bg-violet-50/40'"
+              :style="rowDoneStyle(row)"
+            >
+              <td class="px-4 py-3 font-medium whitespace-nowrap">
+                {{ row.number }}
+                <span
+                  v-if="row.is_done"
+                  class="ml-2 inline-flex px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-black/10 text-gray-800"
+                >
+                  Done
+                </span>
+              </td>
               <td class="px-4 py-3 whitespace-nowrap">{{ formatDateTime(row.created_at) }}</td>
               <td class="px-4 py-3 whitespace-nowrap">{{ row.creator?.nama_lengkap || '-' }}</td>
-              <td class="px-4 py-3 whitespace-nowrap">{{ row.pic?.nama_lengkap || '-' }}</td>
+              <td class="px-4 py-3 whitespace-nowrap">
+                <span class="inline-flex items-center gap-2">
+                  <span
+                    v-if="picColor(row.pic_user_id)"
+                    class="inline-block w-3 h-3 rounded-full border border-black/10"
+                    :style="{ backgroundColor: picColor(row.pic_user_id) }"
+                  />
+                  {{ row.pic?.nama_lengkap || '-' }}
+                </span>
+              </td>
               <td class="px-4 py-3 whitespace-nowrap">{{ row.brand?.brand || '-' }}</td>
               <td class="px-4 py-3 whitespace-nowrap">{{ row.platform || '-' }}</td>
               <td class="px-4 py-3 whitespace-nowrap">{{ formatDate(row.deadline_content) }}</td>
@@ -100,6 +130,20 @@
                 </span>
               </td>
               <td class="px-4 py-3 text-right whitespace-nowrap">
+                <button
+                  v-if="row.can_mark_done"
+                  type="button"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold mr-2 border transition"
+                  :class="row.is_done
+                    ? 'bg-white/70 text-gray-700 border-gray-300 hover:bg-white'
+                    : 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'"
+                  :title="row.is_done ? 'Batalkan Done' : 'Tandai Done'"
+                  :disabled="markingId === row.id"
+                  @click="toggleDone(row)"
+                >
+                  <i :class="row.is_done ? 'fa-solid fa-rotate-left' : 'fa-solid fa-check'" />
+                  {{ row.is_done ? 'Undo' : 'Done' }}
+                </button>
                 <Link :href="route('content-plans.show', row.id)" class="text-violet-600 hover:text-violet-800 mr-3" title="Detail">
                   <i class="fa-solid fa-eye"></i>
                 </Link>
@@ -151,7 +195,7 @@
 <script setup>
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { Link, router } from '@inertiajs/vue3';
-import { reactive } from 'vue';
+import { reactive, ref } from 'vue';
 import Swal from 'sweetalert2';
 
 const props = defineProps({
@@ -162,6 +206,9 @@ const props = defineProps({
   priorities: { type: Object, default: () => ({}) },
   jobStatuses: { type: Object, default: () => ({}) },
   workflowStatuses: { type: Object, default: () => ({}) },
+  picColors: { type: Object, default: () => ({}) },
+  picUsers: { type: Array, default: () => [] },
+  authUserId: { type: [Number, String], default: null },
 });
 
 const filterForm = reactive({
@@ -171,6 +218,8 @@ const filterForm = reactive({
   priority: props.filters.priority || '',
   workflow_status: props.filters.workflow_status || '',
 });
+
+const markingId = ref(null);
 
 const applyFilters = () => {
   router.get(route('content-plans.index'), { ...filterForm }, { preserveState: true, replace: true });
@@ -195,6 +244,46 @@ const priorityClass = (s) => {
   if (s === 'high') return 'bg-amber-50 text-amber-700 border-amber-200';
   if (s === 'medium') return 'bg-blue-50 text-blue-700 border-blue-200';
   return 'bg-slate-50 text-slate-700 border-slate-200';
+};
+
+const picColor = (picUserId) => {
+  if (!picUserId) return null;
+  return props.picColors?.[String(picUserId)] || props.picColors?.[picUserId] || null;
+};
+
+const rowDoneStyle = (row) => {
+  if (!row.is_done) return undefined;
+  const color = picColor(row.pic_user_id) || '#D1FAE5';
+  return {
+    backgroundColor: color,
+  };
+};
+
+const toggleDone = async (row) => {
+  const nextDone = !row.is_done;
+  if (nextDone && !picColor(row.pic_user_id)) {
+    const ask = await Swal.fire({
+      title: 'Warna PIC belum diset',
+      text: 'Row akan berwarna hijau default. Set warna di menu Warna PIC?',
+      icon: 'info',
+      showCancelButton: true,
+      confirmButtonText: 'Tetap Done',
+      cancelButtonText: 'Batal',
+    });
+    if (!ask.isConfirmed) return;
+  }
+
+  markingId.value = row.id;
+  router.post(
+    route('content-plans.mark-done', row.id),
+    { done: nextDone },
+    {
+      preserveScroll: true,
+      onFinish: () => {
+        markingId.value = null;
+      },
+    }
+  );
 };
 
 const confirmDelete = async (row) => {

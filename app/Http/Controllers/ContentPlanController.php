@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ContentPlan;
 use App\Models\ContentPlanApprovalFlow;
+use App\Models\ContentPlanPicColor;
 use App\Models\User;
 use App\Services\NotificationService;
 use App\Support\PendingApprovalCache;
@@ -55,9 +56,15 @@ class ContentPlanController extends Controller
                 $row->setAttribute('can_edit', $this->canEditFlow1($row, $user));
                 $row->setAttribute('can_edit_pic', $this->canEditFlow2($row, $user));
                 $row->setAttribute('can_delete', $this->canDelete($row, $user));
+                $row->setAttribute('can_mark_done', $this->canMarkDone($row, $user));
 
                 return $row;
             });
+
+        $picColors = ContentPlanPicColor::query()
+            ->pluck('color', 'user_id')
+            ->mapWithKeys(fn ($color, $userId) => [(string) $userId => $color])
+            ->all();
 
         return Inertia::render('ContentPlan/Index', [
             'records' => $records,
@@ -73,6 +80,9 @@ class ContentPlanController extends Controller
             'priorities' => ContentPlan::PRIORITIES,
             'jobStatuses' => ContentPlan::JOB_STATUSES,
             'workflowStatuses' => ContentPlan::WORKFLOW_STATUSES,
+            'picColors' => $picColors,
+            'picUsers' => $this->picUsers(),
+            'authUserId' => $user?->id,
         ]);
     }
 
@@ -441,6 +451,78 @@ class ContentPlanController extends Controller
 
         return redirect()->route('content-plans.show', $record->id)
             ->with('success', 'Input PIC (Flow 2) berhasil disimpan. Notifikasi dikirim ke creator & approver.');
+    }
+
+    public function markDone(Request $request, $id)
+    {
+        $record = $this->findVisible($id);
+        $user = auth()->user();
+        if (! $this->canMarkDone($record, $user)) {
+            abort(403, 'Hanya PIC yang ditugaskan yang dapat menandai Done.');
+        }
+
+        $validated = $request->validate([
+            'done' => 'required|boolean',
+        ]);
+
+        $done = (bool) $validated['done'];
+        $record->update([
+            'is_done' => $done,
+            'done_at' => $done ? now() : null,
+            'done_by' => $done ? $user->id : null,
+        ]);
+
+        if ($request->wantsJson() || $request->header('X-Inertia')) {
+            return back()->with('success', $done ? 'Tasking Plan ditandai Done.' : 'Status Done dibatalkan.');
+        }
+
+        return redirect()->route('content-plans.index')
+            ->with('success', $done ? 'Tasking Plan ditandai Done.' : 'Status Done dibatalkan.');
+    }
+
+    public function picColors(): Response
+    {
+        $colors = ContentPlanPicColor::query()
+            ->pluck('color', 'user_id')
+            ->mapWithKeys(fn ($color, $userId) => [(string) $userId => $color])
+            ->all();
+
+        return Inertia::render('ContentPlan/PicColors', [
+            'picUsers' => $this->picUsers(),
+            'picColors' => $colors,
+        ]);
+    }
+
+    public function savePicColors(Request $request)
+    {
+        $validated = $request->validate([
+            'colors' => 'required|array',
+            'colors.*.user_id' => 'required|integer|exists:users,id',
+            'colors.*.color' => ['nullable', 'string', 'regex:/^#([A-Fa-f0-9]{6})$/'],
+        ]);
+
+        $allowedPicIds = $this->picUsers()->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        foreach ($validated['colors'] as $row) {
+            $userId = (int) $row['user_id'];
+            if (! in_array($userId, $allowedPicIds, true)) {
+                continue;
+            }
+
+            $color = trim((string) ($row['color'] ?? ''));
+            if ($color === '') {
+                ContentPlanPicColor::where('user_id', $userId)->delete();
+                continue;
+            }
+
+            ContentPlanPicColor::updateOrCreate(
+                ['user_id' => $userId],
+                ['color' => strtoupper($color)]
+            );
+        }
+
+        return redirect()->route('content-plans.index')
+            ->with('success', 'Warna PIC berhasil disimpan.');
     }
 
     public function destroy($id)
@@ -1079,6 +1161,19 @@ class ContentPlanController extends Controller
         // Flow 2: PIC yang ditugaskan
         return $record->pic_user_id
             && (int) $record->pic_user_id === (int) $user->id;
+    }
+
+    private function canMarkDone(ContentPlan $record, $user): bool
+    {
+        if (! $user || ! $record->pic_user_id) {
+            return false;
+        }
+
+        if ($this->isSuperadmin($user)) {
+            return true;
+        }
+
+        return (int) $record->pic_user_id === (int) $user->id;
     }
 
     private function canDelete(ContentPlan $record, $user): bool
