@@ -1385,6 +1385,12 @@ Route::middleware(['auth'])->group(function () {
         ->name('contra-bon-po-variance-report.index');
     Route::get('/contra-bon-po-variance-report/export', [ContraBonPoVarianceReportController::class, 'export'])
         ->name('contra-bon-po-variance-report.export');
+    Route::get('/item-price-spec-report', [\App\Http\Controllers\ItemPriceSpecReportController::class, 'index'])
+        ->name('item-price-spec-report.index');
+    Route::get('/item-price-spec-report/export-excel', [\App\Http\Controllers\ItemPriceSpecReportController::class, 'exportExcel'])
+        ->name('item-price-spec-report.export-excel');
+    Route::get('/item-price-spec-report/export-pdf', [\App\Http\Controllers\ItemPriceSpecReportController::class, 'exportPdf'])
+        ->name('item-price-spec-report.export-pdf');
     Route::get('/contra-bons', [ContraBonController::class, 'index'])->name('contra-bons.index');
     Route::get('/contra-bons/create', [ContraBonController::class, 'create'])->name('contra-bons.create');
     Route::post('/contra-bons', [ContraBonController::class, 'store'])->name('contra-bons.store');

@@ -477,6 +477,12 @@ const menuGroups = [
                 code: 'po_price_change_report_view',
             },
             {
+                name: () => t('sidebar.menus.item_price_spec_report'),
+                icon: 'fa-solid fa-tags',
+                route: '/item-price-spec-report',
+                code: 'item_price_spec_report',
+            },
+            {
                 name: () => t('sidebar.menus.mac_report'),
                 icon: 'fa-solid fa-chart-line',
                 route: '/mac-report',

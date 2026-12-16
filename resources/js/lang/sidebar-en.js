@@ -261,6 +261,7 @@ export default {
     "outlet_rejection": "Outlet Rejection",
     "kelola_return_outlet": "Kelola Return Outlet",
     "laporan_perubahan_harga_po": "Laporan Perubahan Harga PO",
+    "item_price_spec_report": "Item Price Report (Specification & Brand)",
     "mac_report": "MAC Report",
     "outlet_mac_anomaly": "Outlet MAC Anomaly",
     "outlet_mac_tracking": "Outlet MAC Tracking",
