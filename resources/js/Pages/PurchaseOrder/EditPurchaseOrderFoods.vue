@@ -106,21 +106,20 @@
                           {{ item.unit?.name || item.unit_name || item.unit || '-' }}
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap">
-                          <textarea
+                          <SpecBrandAutocomplete
                             v-model="item.specification"
-                            maxlength="255"
-                            rows="2"
-                            placeholder="Opsional"
-                            class="mt-1 block w-64 min-w-[16rem] rounded-md border-gray-300 shadow-sm whitespace-normal resize-y"
-                          ></textarea>
+                            type="specification"
+                            multiline
+                            :maxlength="255"
+                            input-class="mt-1 block w-64 min-w-[16rem] rounded-md border-gray-300 shadow-sm whitespace-normal resize-y"
+                          />
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap">
-                          <input
-                            type="text"
+                          <SpecBrandAutocomplete
                             v-model="item.brand"
-                            maxlength="100"
-                            placeholder="Opsional"
-                            class="mt-1 block w-48 min-w-[12rem] rounded-md border-gray-300 shadow-sm"
+                            type="brand"
+                            :maxlength="100"
+                            input-class="mt-1 block w-48 min-w-[12rem] rounded-md border-gray-300 shadow-sm"
                           />
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap">
@@ -312,10 +311,10 @@
                                 />
                               </td>
                               <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                                <textarea v-model="split.specification" maxlength="255" rows="2" placeholder="Opsional" class="w-64 min-w-[16rem] border rounded px-2 py-1 whitespace-normal resize-y"></textarea>
+                                <SpecBrandAutocomplete v-model="split.specification" type="specification" multiline :maxlength="255" input-class="w-64 min-w-[16rem] border rounded px-2 py-1 whitespace-normal resize-y" />
                               </td>
                               <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                                <input type="text" v-model="split.brand" maxlength="100" placeholder="Opsional" class="w-48 min-w-[12rem] border rounded px-2 py-1" />
+                                <SpecBrandAutocomplete v-model="split.brand" type="brand" :maxlength="100" input-class="w-48 min-w-[12rem] border rounded px-2 py-1" />
                               </td>
                               <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                                 <input type="number" v-model="split.price" placeholder="Enter price" class="w-24 border rounded px-2 py-1" />
@@ -388,6 +387,7 @@ import AppLayout from '@/Layouts/AppLayout.vue'
 import axios from 'axios'
 import { debounce } from 'lodash'
 import Multiselect from 'vue-multiselect'
+import SpecBrandAutocomplete from '@/Components/SpecBrandAutocomplete.vue'
 import 'vue-multiselect/dist/vue-multiselect.min.css'
 
 const props = defineProps({

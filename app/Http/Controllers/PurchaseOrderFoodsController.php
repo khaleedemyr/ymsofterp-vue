@@ -277,6 +277,19 @@ class PurchaseOrderFoodsController extends Controller
         return response()->json($items);
     }
 
+    /**
+     * Autocomplete Spesifikasi / Merk untuk input PO Foods.
+     * GET ?type=specification|brand&q=...
+     */
+    public function specSuggestions(Request $request)
+    {
+        $type = $request->query('type') === 'brand' ? 'brand' : 'specification';
+
+        return response()->json([
+            'data' => \App\Services\PoFoodSpecBrandRegistry::suggest($type, (string) $request->query('q', '')),
+        ]);
+    }
+
     public function generatePO(Request $request)
     {
         // Debug logging
@@ -714,6 +727,7 @@ class PurchaseOrderFoodsController extends Controller
 
                     try {
                         $poItem = PurchaseOrderFoodItem::create($poItemData);
+                        \App\Services\PoFoodSpecBrandRegistry::remember($poItemData['specification'], $poItemData['brand']);
                         
                     } catch (\Exception $e) {
                         \Log::error('Failed to create PO item:', [
@@ -1308,6 +1322,7 @@ class PurchaseOrderFoodsController extends Controller
                             'specification' => isset($item['specification']) && trim((string) $item['specification']) !== '' ? trim($item['specification']) : null,
                             'brand' => isset($item['brand']) && trim((string) $item['brand']) !== '' ? trim($item['brand']) : null,
                         ]);
+                    \App\Services\PoFoodSpecBrandRegistry::remember($item['specification'] ?? null, $item['brand'] ?? null);
                 }
             }
 
@@ -1356,6 +1371,7 @@ class PurchaseOrderFoodsController extends Controller
                         'specification' => isset($newItem['specification']) && trim((string) $newItem['specification']) !== '' ? trim($newItem['specification']) : null,
                         'brand' => isset($newItem['brand']) && trim((string) $newItem['brand']) !== '' ? trim($newItem['brand']) : null,
                     ]);
+                    \App\Services\PoFoodSpecBrandRegistry::remember($newItem['specification'] ?? null, $newItem['brand'] ?? null);
                 }
             }
 

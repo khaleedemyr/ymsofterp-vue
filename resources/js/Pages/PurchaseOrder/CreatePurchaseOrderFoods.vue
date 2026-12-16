@@ -6,6 +6,7 @@ import axios from 'axios';
 import Swal from 'sweetalert2';
 import { useRouter } from 'vue-router'
 import Multiselect from 'vue-multiselect';
+import SpecBrandAutocomplete from '@/Components/SpecBrandAutocomplete.vue';
 import 'vue-multiselect/dist/vue-multiselect.min.css';
 
 const prList = ref([]);
@@ -953,8 +954,8 @@ onMounted(async () => {
                                                                         class="w-40"
                                                                     />
                                                                 </td>
-<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><textarea v-model="split.specification" maxlength="255" rows="2" placeholder="Opsional" class="w-64 min-w-[16rem] border rounded px-2 py-1 whitespace-normal resize-y"></textarea></td>
-<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><input type="text" v-model="split.brand" maxlength="100" placeholder="Opsional" class="w-48 min-w-[12rem] border rounded px-2 py-1" /></td>
+<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><SpecBrandAutocomplete v-model="split.specification" type="specification" multiline :maxlength="255" input-class="w-64 min-w-[16rem] border rounded px-2 py-1 whitespace-normal resize-y" /></td>
+<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><SpecBrandAutocomplete v-model="split.brand" type="brand" :maxlength="100" input-class="w-48 min-w-[12rem] border rounded px-2 py-1" /></td>
                                                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                                                                     <input type="number" v-model="split.price" placeholder="Enter price" class="w-24 border rounded px-2 py-1" />
                                                                     <div>
@@ -1117,8 +1118,8 @@ onMounted(async () => {
                                                                             class="w-40"
                                                                         />
                                                                     </td>
-<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><textarea v-model="split.specification" maxlength="255" rows="2" placeholder="Opsional" class="w-64 min-w-[16rem] border rounded px-2 py-1 whitespace-normal resize-y"></textarea></td>
-<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><input type="text" v-model="split.brand" maxlength="100" placeholder="Opsional" class="w-48 min-w-[12rem] border rounded px-2 py-1" /></td>
+<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><SpecBrandAutocomplete v-model="split.specification" type="specification" multiline :maxlength="255" input-class="w-64 min-w-[16rem] border rounded px-2 py-1 whitespace-normal resize-y" /></td>
+<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><SpecBrandAutocomplete v-model="split.brand" type="brand" :maxlength="100" input-class="w-48 min-w-[12rem] border rounded px-2 py-1" /></td>
                                                                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                                                                         <input type="number" v-model="split.price" placeholder="Enter price" class="w-24 border rounded px-2 py-1" />
                                                                         <div>

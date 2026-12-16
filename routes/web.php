@@ -1310,6 +1310,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/api/po-foods', [PurchaseOrderFoodsController::class, 'getPOList'])->name('po-foods.list');
     // PR Foods routes moved to api.php
     Route::post('/api/po-foods/generate', [PurchaseOrderFoodsController::class, 'generatePO'])->name('po-foods.generate');
+    Route::get('/api/po-foods/spec-suggestions', [PurchaseOrderFoodsController::class, 'specSuggestions'])->name('po-foods.spec-suggestions');
     Route::get('/api/po-foods/pending-gm-finance', [PurchaseOrderFoodsController::class, 'getPendingGMFINANCEPOs'])->name('po-foods.pending-gm-finance');
 });
 
