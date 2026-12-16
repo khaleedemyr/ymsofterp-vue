@@ -102,7 +102,10 @@
                   </thead>
                   <tbody>
                     <tr v-for="bomItem in getBomForItem(production.item_id)" :key="bomItem.material_item_id" class="border-b">
-                      <td class="py-2 px-4">{{ bomItem.material_name }}</td>
+                      <td class="py-2 px-4">
+                        {{ bomItem.material_name }}
+                        <span v-if="bomItem.stock_cut" class="ml-2 text-xs text-blue-700">(Stock Cut - tidak dipotong)</span>
+                      </td>
                       <td class="py-2 px-4">{{ formatNumber(bomItem.qty) }}</td>
                       <td class="py-2 px-4">{{ bomItem.unit_name }}</td>
                     </tr>

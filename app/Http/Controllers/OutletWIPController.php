@@ -446,6 +446,10 @@ class OutletWIPController extends Controller
             ->leftJoin('items as material', 'item_bom.material_item_id', '=', 'material.id')
             ->leftJoin('units as material_unit', 'item_bom.unit_id', '=', 'material_unit.id')
             ->where('item_bom.item_id', $item_id)
+            // Selaras Stock Cut: baris BOM dengan stock_cut=1 tidak ikut dipotong / dihitung
+            ->where(function ($q) {
+                $q->where('item_bom.stock_cut', 0)->orWhereNull('item_bom.stock_cut');
+            })
             ->select(
                 'item_bom.*',
                 'material.name as material_name',
@@ -618,7 +622,7 @@ class OutletWIPController extends Controller
                 $item_id = $prod['item_id'];
                 $qty_produksi = $prod['qty'];
                 
-                $bom = DB::table('item_bom')->where('item_id', $item_id)->get();
+                $bom = $this->getStockCutBom($item_id);
                 
                 foreach ($bom as $b) {
                     $bomInventory = DB::table('outlet_food_inventory_items')->where('item_id', $b->material_item_id)->first();
@@ -840,7 +844,7 @@ class OutletWIPController extends Controller
                 $qty_jadi = $prod->qty_jadi;
                 $unit_jadi = $prod->unit_id;
                 
-                $bom = DB::table('item_bom')->where('item_id', $item_id)->get();
+                $bom = $this->getStockCutBom($item_id);
                 // Cost bahan batch = Σ value_out aktual (bukan recalc MAC setelah stok dipotong).
                 $totalMaterialCost = 0.0;
                 
@@ -1298,7 +1302,7 @@ class OutletWIPController extends Controller
                 $qty_jadi = $prod->qty_jadi;
                 $unit_jadi = $prod->unit_id;
                 
-                $bom = DB::table('item_bom')->where('item_id', $item_id)->get();
+                $bom = $this->getStockCutBom($item_id);
                 $totalMaterialCost = 0.0;
                 
                 // Process BOM materials (reduce stock)
@@ -1824,6 +1828,20 @@ class OutletWIPController extends Controller
         }
     }
 
+    /**
+     * BOM yang ikut dipotong stok: stock_cut = 0 / NULL (selaras StockCutController).
+     * stock_cut = 1 (dicentang "Stock Cut" di item) → diabaikan.
+     */
+    private function getStockCutBom($item_id)
+    {
+        return DB::table('item_bom')
+            ->where('item_id', $item_id)
+            ->where(function ($q) {
+                $q->where('stock_cut', 0)->orWhereNull('stock_cut');
+            })
+            ->get();
+    }
+
     private function rollbackStockForProduction($production, $outlet_id, $warehouse_outlet_id, $reference_id)
     {
         $item_id = $production->item_id;
@@ -1839,12 +1857,31 @@ class OutletWIPController extends Controller
             'reference_id' => $reference_id
         ]);
         
-        // Get BOM for this production
+        // Get BOM for this production (semua baris; baris stock_cut=1 hanya di-rollback
+        // bila produksi lama memang sudah memotongnya -> dicek lewat kartu stok)
         $bom = DB::table('item_bom')->where('item_id', $item_id)->get();
         
         // Rollback stock for materials (add back stock that was deducted)
         foreach ($bom as $b) {
             $bomInventory = DB::table('outlet_food_inventory_items')->where('item_id', $b->material_item_id)->first();
+            if (!$bomInventory) {
+                continue;
+            }
+
+            if (!empty($b->stock_cut)) {
+                $wasCut = DB::table('outlet_food_inventory_cards')
+                    ->where('reference_type', 'outlet_wip_production')
+                    ->where('reference_id', $reference_id)
+                    ->where('inventory_item_id', $bomInventory->id)
+                    ->where('id_outlet', $outlet_id)
+                    ->where('warehouse_outlet_id', $warehouse_outlet_id)
+                    ->where('out_qty_small', '>', 0)
+                    ->exists();
+                if (!$wasCut) {
+                    continue;
+                }
+            }
+
             if (!$bomInventory) {
                 Log::warning('[OutletWIP] Destroy - Material inventory item not found', [
                     'material_item_id' => $b->material_item_id
