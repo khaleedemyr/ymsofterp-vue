@@ -953,8 +953,8 @@ onMounted(async () => {
                                                                         class="w-40"
                                                                     />
                                                                 </td>
-<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><input type="text" v-model="split.specification" maxlength="255" placeholder="Opsional" class="w-36 border rounded px-2 py-1" /></td>
-<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><input type="text" v-model="split.brand" maxlength="100" placeholder="Opsional" class="w-28 border rounded px-2 py-1" /></td>
+<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><textarea v-model="split.specification" maxlength="255" rows="2" placeholder="Opsional" class="w-64 min-w-[16rem] border rounded px-2 py-1 whitespace-normal resize-y"></textarea></td>
+<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><input type="text" v-model="split.brand" maxlength="100" placeholder="Opsional" class="w-48 min-w-[12rem] border rounded px-2 py-1" /></td>
                                                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                                                                     <input type="number" v-model="split.price" placeholder="Enter price" class="w-24 border rounded px-2 py-1" />
                                                                     <div>
@@ -1117,8 +1117,8 @@ onMounted(async () => {
                                                                             class="w-40"
                                                                         />
                                                                     </td>
-<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><input type="text" v-model="split.specification" maxlength="255" placeholder="Opsional" class="w-36 border rounded px-2 py-1" /></td>
-<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><input type="text" v-model="split.brand" maxlength="100" placeholder="Opsional" class="w-28 border rounded px-2 py-1" /></td>
+<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><textarea v-model="split.specification" maxlength="255" rows="2" placeholder="Opsional" class="w-64 min-w-[16rem] border rounded px-2 py-1 whitespace-normal resize-y"></textarea></td>
+<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><input type="text" v-model="split.brand" maxlength="100" placeholder="Opsional" class="w-48 min-w-[12rem] border rounded px-2 py-1" /></td>
                                                                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                                                                         <input type="number" v-model="split.price" placeholder="Enter price" class="w-24 border rounded px-2 py-1" />
                                                                         <div>
