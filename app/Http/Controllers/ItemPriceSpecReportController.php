@@ -22,10 +22,26 @@ class ItemPriceSpecReportController extends Controller
     {
         $filters = $this->normalizeFilters($request);
 
-        $categories = DB::table('categories')->orderBy('name')->get(['id', 'name']);
-        $subCategories = DB::table('sub_categories')->orderBy('name')->get(['id', 'name', 'category_id']);
+        // Hanya category non-POS (categories.show_pos = 0) beserta sub category & supplier terkait.
+        $categories = DB::table('categories')
+            ->where('show_pos', '0')
+            ->orderBy('name')
+            ->get(['id', 'name']);
+        $subCategories = DB::table('sub_categories')
+            ->whereIn('category_id', $categories->pluck('id'))
+            ->orderBy('name')
+            ->get(['id', 'name', 'category_id']);
         $suppliers = DB::table('suppliers')
             ->where('status', 'active')
+            ->whereIn('id', function ($q) {
+                $q->select('po.supplier_id')
+                    ->from('purchase_order_foods as po')
+                    ->join('purchase_order_food_items as poi', 'poi.purchase_order_food_id', '=', 'po.id')
+                    ->join('items as i', 'i.id', '=', 'poi.item_id')
+                    ->join('categories as c', 'c.id', '=', 'i.category_id')
+                    ->where('c.show_pos', '0')
+                    ->whereNotIn('po.status', self::EXCLUDED_PO_STATUS);
+            })
             ->orderBy('name')
             ->get(['id', 'name']);
 
@@ -129,9 +145,10 @@ class ItemPriceSpecReportController extends Controller
         $query = DB::table('purchase_order_food_items as poi')
             ->join('purchase_order_foods as po', 'po.id', '=', 'poi.purchase_order_food_id')
             ->join('items as i', 'i.id', '=', 'poi.item_id')
-            ->leftJoin('categories as c', 'c.id', '=', 'i.category_id')
+            ->join('categories as c', 'c.id', '=', 'i.category_id')
             ->leftJoin('sub_categories as sc', 'sc.id', '=', 'i.sub_category_id')
             ->leftJoin('suppliers as s', 's.id', '=', 'po.supplier_id')
+            ->where('c.show_pos', '0')
             ->leftJoin('units as u', 'u.id', '=', 'poi.unit_id')
             ->whereNotIn('po.status', self::EXCLUDED_PO_STATUS)
             ->select([
