@@ -80,7 +80,9 @@ class FoodGoodReceiveController extends Controller
                         'u.name as unit_name',
                         'gri.notes',
                         'gri.created_at',
-                        'gri.updated_at'
+                        'gri.updated_at',
+                        'poi.specification',
+                        'poi.brand'
                     )
                     ->where('gri.good_receive_id', $gr->id)
                     ->get();
@@ -544,7 +546,9 @@ class FoodGoodReceiveController extends Controller
                 'gri.notes',
                 'gri.created_at',
                 'gri.updated_at',
-                'poi.price'
+                'poi.price',
+                'poi.specification',
+                'poi.brand'
             )
             ->where('gri.good_receive_id', $id)
             ->get();
@@ -1153,6 +1157,8 @@ class FoodGoodReceiveController extends Controller
                 'po.source_type as po_source_type',
                 'poi.unit_id as po_item_unit_id',
                 'poi.price as po_item_price',
+                'poi.specification as po_item_specification',
+                'poi.brand as po_item_brand',
                 'pf.id as pr_food_id',
                 'pf.pr_number as pr_number',
                 'pf.warehouse_id as warehouse_id',
@@ -1297,6 +1303,8 @@ class FoodGoodReceiveController extends Controller
                     'ref_gr_number' => $grItem->gr_number,
                     'ref_po_number' => $grItem->po_number,
                     'ref_pr_number' => $grItem->pr_number,
+                    'specification' => $grItem->po_item_specification ?: null,
+                    'brand' => $grItem->po_item_brand ?: null,
                     'repack_unit_id' => $repackUnitId,
                     'repack_qty' => $serialRepackQty,
                     'exp_date' => $expDate,
@@ -1383,6 +1391,8 @@ class FoodGoodReceiveController extends Controller
                 's.exp_date',
                 's.repack_unit_id',
                 's.repack_qty',
+                's.specification',
+                's.brand',
                 'u.name as unit_name',
                 'ru.name as repack_unit_name'
             )

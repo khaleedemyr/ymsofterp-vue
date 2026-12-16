@@ -42,6 +42,8 @@
                                 <tr v-for="item in gr?.items" :key="item.id">
                                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                                         {{ item.item_name }}
+                                        <div v-if="item.brand" class="text-xs text-gray-500">Merk: {{ item.brand }}</div>
+                                        <div v-if="item.specification" class="text-xs text-gray-500">Spesifikasi: {{ item.specification }}</div>
                                     </td>
                                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                                         {{ item.unit_name }}

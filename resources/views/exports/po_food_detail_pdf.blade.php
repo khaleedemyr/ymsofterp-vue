@@ -241,7 +241,15 @@
             @forelse($items as $index => $item)
                 <tr>
                     <td class="center">{{ $index + 1 }}</td>
-                    <td>{{ $item['name'] }}</td>
+                    <td>
+                        {{ $item['name'] }}
+                        @if (!empty($item['specification']))
+                            <br><small>Spesifikasi: {{ $item['specification'] }}</small>
+                        @endif
+                        @if (!empty($item['brand']))
+                            <br><small>Merk: {{ $item['brand'] }}</small>
+                        @endif
+                    </td>
                     <td class="right">{{ $item['qty'] }}</td>
                     <td>{{ $item['unit'] }}</td>
                     <td class="right">{{ $item['price'] }}</td>

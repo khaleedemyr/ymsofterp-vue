@@ -27,6 +27,8 @@ class PurchaseOrderFoodItem extends Model
         'source_id',
         'ro_id',
         'ro_number',
+        'specification',
+        'brand',
     ];
 
     protected $casts = [

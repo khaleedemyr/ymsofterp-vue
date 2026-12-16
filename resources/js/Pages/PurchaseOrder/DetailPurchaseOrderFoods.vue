@@ -136,6 +136,8 @@
                       <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Item</th>
                       <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Qty</th>
                       <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Unit</th>
+                      <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Spesifikasi</th>
+                      <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Merk</th>
                       <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Harga</th>
                       <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Total</th>
                     </tr>
@@ -145,21 +147,23 @@
                       <td class="px-6 py-4 whitespace-nowrap">{{ item.item?.name }}</td>
                       <td class="px-6 py-4 whitespace-nowrap">{{ item.quantity }}</td>
                       <td class="px-6 py-4 whitespace-nowrap">{{ item.unit?.name }}</td>
+                      <td class="px-6 py-4">{{ item.specification || '-' }}</td>
+                      <td class="px-6 py-4">{{ item.brand || '-' }}</td>
                       <td class="px-6 py-4 whitespace-nowrap">{{ formatRupiah(item.price) }}</td>
                       <td class="px-6 py-4 whitespace-nowrap">{{ formatRupiah(item.total) }}</td>
                     </tr>
                   </tbody>
                   <tfoot>
                     <tr class="bg-gray-50">
-                      <td colspan="4" class="px-6 py-4 text-right font-medium">Subtotal:</td>
+                      <td colspan="6" class="px-6 py-4 text-right font-medium">Subtotal:</td>
                       <td class="px-6 py-4 font-medium">{{ formatRupiah(po.subtotal || calculateTotal()) }}</td>
                     </tr>
                     <tr v-if="po.ppn_enabled" class="bg-gray-50">
-                      <td colspan="4" class="px-6 py-4 text-right font-medium text-blue-600">PPN (11%):</td>
+                      <td colspan="6" class="px-6 py-4 text-right font-medium text-blue-600">PPN (11%):</td>
                       <td class="px-6 py-4 font-medium text-blue-600">{{ formatRupiah(po.ppn_amount || 0) }}</td>
                     </tr>
                     <tr class="bg-gray-100">
-                      <td colspan="4" class="px-6 py-4 text-right font-bold text-lg">Grand Total:</td>
+                      <td colspan="6" class="px-6 py-4 text-right font-bold text-lg">Grand Total:</td>
                       <td class="px-6 py-4 font-bold text-lg text-green-600">{{ formatRupiah(po.grand_total || calculateGrandTotal()) }}</td>
                     </tr>
                   </tfoot>

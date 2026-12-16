@@ -82,6 +82,8 @@
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Item</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Qty</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Unit</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Spesifikasi</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Merk</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Harga</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Total</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Aksi</th>
@@ -105,6 +107,24 @@
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap">
                           <input
+                            type="text"
+                            v-model="item.specification"
+                            maxlength="255"
+                            placeholder="Opsional"
+                            class="mt-1 block w-40 rounded-md border-gray-300 shadow-sm"
+                          />
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap">
+                          <input
+                            type="text"
+                            v-model="item.brand"
+                            maxlength="100"
+                            placeholder="Opsional"
+                            class="mt-1 block w-32 rounded-md border-gray-300 shadow-sm"
+                          />
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap">
+                          <input
                             type="number"
                             v-model="item.price"
                             @input="updateItemTotal(index)"
@@ -125,17 +145,17 @@
                     </tbody>
                     <tfoot>
                       <tr class="bg-gray-50">
-                        <td colspan="4" class="px-6 py-4 text-right font-medium">Subtotal:</td>
+                        <td colspan="6" class="px-6 py-4 text-right font-medium">Subtotal:</td>
                         <td class="px-6 py-4 font-medium">{{ formatRupiah(calculateTotal()) }}</td>
                         <td></td>
                       </tr>
                       <tr v-if="form.ppn_enabled" class="bg-gray-50">
-                        <td colspan="4" class="px-6 py-4 text-right font-medium text-blue-600">PPN (11%):</td>
+                        <td colspan="6" class="px-6 py-4 text-right font-medium text-blue-600">PPN (11%):</td>
                         <td class="px-6 py-4 font-medium text-blue-600">{{ formatRupiah(calculatePPN()) }}</td>
                         <td></td>
                       </tr>
                       <tr class="bg-gray-100">
-                        <td colspan="4" class="px-6 py-4 text-right font-bold text-lg">Grand Total:</td>
+                        <td colspan="6" class="px-6 py-4 text-right font-bold text-lg">Grand Total:</td>
                         <td class="px-6 py-4 font-bold text-lg text-green-600">{{ formatRupiah(calculateGrandTotal()) }}</td>
                         <td></td>
                       </tr>
@@ -250,6 +270,8 @@
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Unit</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Tgl Kedatangan</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Supplier</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Spesifikasi</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Merk</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Price</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Subtotal</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Aksi</th>
@@ -288,6 +310,12 @@
                                   @input="onSupplierChange(item)"
                                   class="w-40"
                                 />
+                              </td>
+                              <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                <input type="text" v-model="split.specification" maxlength="255" placeholder="Opsional" class="w-36 border rounded px-2 py-1" />
+                              </td>
+                              <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                <input type="text" v-model="split.brand" maxlength="100" placeholder="Opsional" class="w-28 border rounded px-2 py-1" />
                               </td>
                               <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                                 <input type="number" v-model="split.price" placeholder="Enter price" class="w-24 border rounded px-2 py-1" />
@@ -412,6 +440,8 @@ const fetchPRList = async () => {
             supplier_id: null,
             qty: item.quantity,
             price: '',
+            specification: '',
+            brand: '',
             last_price: '',
             min_price: '',
             max_price: ''
@@ -462,6 +492,8 @@ function addSplit(itemId) {
     supplier_id: null,
     qty: 0,
     price: '',
+    specification: '',
+    brand: '',
     last_price: '',
     min_price: '',
     max_price: ''
@@ -575,6 +607,8 @@ const addSelectedItems = () => {
           name: prItem.unit
         },
         unit_name: prItem.unit,
+        specification: (split.specification || '').trim() || null,
+        brand: (split.brand || '').trim() || null,
         is_new: true, // Flag to identify new items
         pr_food_item_id: itemId // Reference to PR item
       };
@@ -666,6 +700,8 @@ const handleSubmit = async () => {
       item: item.item,
       quantity: item.quantity,
       price: item.price,
+      specification: item.specification || null,
+      brand: item.brand || null,
       pr_food_item_id: item.pr_food_item_id
     }))
 

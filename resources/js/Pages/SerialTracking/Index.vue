@@ -215,6 +215,8 @@
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6 text-sm">
             <div><span class="text-gray-500">Item:</span> <strong>{{ serialDetail.item_name }}</strong> <span v-if="serialDetail.item_sku" class="text-gray-400">({{ serialDetail.item_sku }})</span></div>
             <div><span class="text-gray-500">Unit:</span> <strong>{{ serialDetail.unit_name || '-' }}</strong></div>
+            <div v-if="serialDetail.specification"><span class="text-gray-500">Spesifikasi:</span> <strong>{{ serialDetail.specification }}</strong></div>
+            <div v-if="serialDetail.brand"><span class="text-gray-500">Merk:</span> <strong>{{ serialDetail.brand }}</strong></div>
             <div><span class="text-gray-500">Gudang:</span> <strong>{{ serialDetail.warehouse_name || '-' }}</strong></div>
             <div>
               <span class="text-gray-500">Sumber:</span>
@@ -587,7 +589,11 @@
                       <SerialNumberActions :serial-number="s.serial_number" @show-qr="openQrModal" />
                     </div>
                   </td>
-                  <td class="px-3 py-2">{{ s.item_name }}</td>
+                  <td class="px-3 py-2">
+                    {{ s.item_name }}
+                    <div v-if="s.brand" class="text-xs text-gray-500">Merk: {{ s.brand }}</div>
+                    <div v-if="s.specification" class="text-xs text-gray-500">Spesifikasi: {{ s.specification }}</div>
+                  </td>
                   <td class="px-3 py-2">{{ s.unit_name }}</td>
                   <td class="px-3 py-2">
                     <span v-if="s.is_out || s.do_id" class="text-amber-700 text-xs font-semibold">Keluar</span>

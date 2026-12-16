@@ -1770,6 +1770,8 @@ class ContraBonController extends Controller
                     $poItem = PurchaseOrderFoodItem::find($item->po_item_id);
                     if ($poItem) {
                         $item->discount_percent = $poItem->discount_percent ?? 0;
+                        $item->specification = $poItem->specification ?? null;
+                        $item->brand = $poItem->brand ?? null;
                         $item->discount_amount = $poItem->discount_amount ?? 0;
                         
                         // Calculate total based on Contra Bon item quantity (not PO item quantity)
@@ -1879,6 +1881,8 @@ class ContraBonController extends Controller
                     $poItem = PurchaseOrderFoodItem::find($item->po_item_id);
                     if ($poItem) {
                         $item->discount_percent = $poItem->discount_percent ?? 0;
+                        $item->specification = $poItem->specification ?? null;
+                        $item->brand = $poItem->brand ?? null;
                         $item->discount_amount = $poItem->discount_amount ?? 0;
                         
                         // Calculate total based on Contra Bon item quantity (not PO item quantity)
@@ -2137,6 +2141,8 @@ class ContraBonController extends Controller
                         $poItem = PurchaseOrderFoodItem::find($item->po_item_id);
                         if ($poItem) {
                             $item->discount_percent = $poItem->discount_percent ?? 0;
+                            $item->specification = $poItem->specification ?? null;
+                            $item->brand = $poItem->brand ?? null;
                             $item->discount_amount = $poItem->discount_amount ?? 0;
                             
                             // Use item.total from database directly (already calculated correctly)
@@ -2739,7 +2745,9 @@ class ContraBonController extends Controller
                 'poi.price as po_price',
                 'poi.discount_percent',
                 'poi.discount_amount',
-                'poi.total as po_item_total'
+                'poi.total as po_item_total',
+                'poi.specification as po_specification',
+                'poi.brand as po_brand'
             )
             ->get();
 
@@ -2776,6 +2784,8 @@ class ContraBonController extends Controller
                 'discount_percent' => $gri->discount_percent,
                 'discount_amount' => $gri->discount_amount,
                 'po_item_total' => $gri->po_item_total,
+                'specification' => $gri->po_specification,
+                'brand' => $gri->po_brand,
             ];
         });
 
@@ -2941,6 +2951,8 @@ class ContraBonController extends Controller
                         'discount_percent' => $item->discount_percent ? (float)$item->discount_percent : 0,
                         'discount_amount' => $item->discount_amount ? (float)$item->discount_amount : 0,
                         'po_item_total' => $item->po_item_total ? (float)$item->po_item_total : ((float)$item->po_price * (float)$item->qty_received),
+                        'specification' => $item->specification ?? null,
+                        'brand' => $item->brand ?? null,
                     ];
                 }
                 
@@ -3080,6 +3092,8 @@ class ContraBonController extends Controller
                     'discount_percent' => $item->discount_percent ? (float) $item->discount_percent : 0,
                     'discount_amount' => $item->discount_amount ? (float) $item->discount_amount : 0,
                     'po_item_total' => $item->po_item_total ? (float) $item->po_item_total : ((float) $item->po_price * (float) $item->qty_received),
+                    'specification' => $item->specification ?? null,
+                    'brand' => $item->brand ?? null,
                 ];
             }
 
@@ -3871,6 +3885,8 @@ class ContraBonController extends Controller
                     $poItem = PurchaseOrderFoodItem::find($item->po_item_id);
                     if ($poItem) {
                         $item->discount_percent = $poItem->discount_percent ?? 0;
+                        $item->specification = $poItem->specification ?? null;
+                        $item->brand = $poItem->brand ?? null;
                         $item->discount_amount = $poItem->discount_amount ?? 0;
                         
                         // Calculate total based on Contra Bon item quantity (not PO item quantity)

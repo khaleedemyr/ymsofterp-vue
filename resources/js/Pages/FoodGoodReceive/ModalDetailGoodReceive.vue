@@ -35,6 +35,8 @@
               <th class="border px-2 py-1">Qty Diterima</th>
               <th class="border px-2 py-1">Qty Ditolak</th>
               <th class="border px-2 py-1">Unit</th>
+              <th class="border px-2 py-1">Spesifikasi</th>
+              <th class="border px-2 py-1">Merk</th>
               <th class="border px-2 py-1">Harga</th>
               <th class="border px-2 py-1">Total</th>
               <th class="border px-2 py-1">Serial</th>
@@ -46,6 +48,8 @@
               <td class="border px-2 py-1">{{ item.qty_received }}</td>
               <td class="border px-2 py-1">{{ item.qty_rejected ?? '—' }}</td>
               <td class="border px-2 py-1">{{ item.unit_name }}</td>
+              <td class="border px-2 py-1">{{ item.specification || '-' }}</td>
+              <td class="border px-2 py-1">{{ item.brand || '-' }}</td>
               <td class="border px-2 py-1 text-right">{{ formatRupiah(item.price) }}</td>
               <td class="border px-2 py-1 text-right">{{ formatRupiah(item.qty_received * item.price) }}</td>
               <td class="border px-2 py-1">
@@ -297,6 +301,8 @@ const showSerials = async (item) => {
             <td style="border:1px solid #ddd;padding:4px;text-align:center;">${idx + 1}</td>
             <td style="border:1px solid #ddd;padding:4px;">${row.serial_number}</td>
             <td style="border:1px solid #ddd;padding:4px;">${row.unit_name || '-'}</td>
+            <td style="border:1px solid #ddd;padding:4px;">${row.specification || '-'}</td>
+            <td style="border:1px solid #ddd;padding:4px;">${row.brand || '-'}</td>
             <td style="border:1px solid #ddd;padding:4px;">${convInfo}</td>
             <td style="border:1px solid #ddd;padding:4px;">${fmtExpDate(row.exp_date)}</td>
             <td style="border:1px solid #ddd;padding:4px;">${row.pr_number || '-'}</td>
@@ -341,6 +347,8 @@ const showSerials = async (item) => {
                 <th style="border:1px solid #ddd;padding:4px;">No</th>
                 <th style="border:1px solid #ddd;padding:4px;">Serial</th>
                 <th style="border:1px solid #ddd;padding:4px;">Unit</th>
+                <th style="border:1px solid #ddd;padding:4px;">Spesifikasi</th>
+                <th style="border:1px solid #ddd;padding:4px;">Merk</th>
                 <th style="border:1px solid #ddd;padding:4px;">Konversi</th>
                 <th style="border:1px solid #ddd;padding:4px;">Exp Date</th>
                 <th style="border:1px solid #ddd;padding:4px;">No PR</th>
@@ -365,6 +373,8 @@ const showSerials = async (item) => {
                 repackQty: data[0]?.repack_qty || null,
                 unitName: data[0]?.unit_name || '',
                 expDate: data[0]?.exp_date || null,
+                specification: data[0]?.specification || item.specification || null,
+                brand: data[0]?.brand || item.brand || null,
               }
             );
           });
@@ -384,6 +394,8 @@ const showSerials = async (item) => {
                 repackQty: repackQty ? parseFloat(repackQty) : null,
                 unitName: unitName,
                 expDate: expDate || null,
+                specification: data[0]?.specification || item.specification || null,
+                brand: data[0]?.brand || item.brand || null,
               });
             }
           });
@@ -448,6 +460,19 @@ const downloadSerialPDF = (serials, itemName, meta = {}) => {
     doc.setFont(undefined, 'bold');
     doc.text(`${itemName || ''}`, x + labelWidth / 2, currentY, { align: 'center' });
     currentY += 3.5;
+
+    if (meta?.brand) {
+      doc.setFontSize(7);
+      doc.setFont(undefined, 'normal');
+      doc.text(`Merk: ${String(meta.brand).slice(0, 45)}`, x + labelWidth / 2, currentY, { align: 'center' });
+      currentY += 3.5;
+    }
+    if (meta?.specification) {
+      doc.setFontSize(7);
+      doc.setFont(undefined, 'normal');
+      doc.text(`Spesifikasi: ${String(meta.specification).slice(0, 40)}`, x + labelWidth / 2, currentY, { align: 'center' });
+      currentY += 3.5;
+    }
 
     if (meta?.repackUnitName && meta?.repackQty) {
       const fmtRepackQty = parseFloat(Number(meta.repackQty).toFixed(4)).toString();

@@ -45,6 +45,10 @@ const fetchPRList = async () => {
                         qty: item.quantity,
                         price: '',
                         discount_percent: 0,
+
+                        specification: '',
+
+                        brand: '',
                         discount_amount: 0,
                         last_price: '',
                         min_price: '',
@@ -93,6 +97,10 @@ const fetchROSupplierList = async () => {
                             qty: item.qty,
                             price: '',
                             discount_percent: 0,
+
+                            specification: '',
+
+                            brand: '',
                             discount_amount: 0,
                             last_price: '',
                             min_price: '',
@@ -288,6 +296,10 @@ function addSplit(itemId) {
         qty: 0,
         price: '',
         discount_percent: 0,
+
+        specification: '',
+
+        brand: '',
         discount_amount: 0,
         last_price: '',
         min_price: '',
@@ -364,6 +376,10 @@ const generatePO = async () => {
                     qty: split.qty,
                     price: split.price,
                     discount_percent: split.discount_percent || 0,
+
+                    specification: (split.specification || '').trim() || null,
+
+                    brand: (split.brand || '').trim() || null,
                     discount_amount: split.discount_amount || 0,
                     source: 'ro_supplier'
                 });
@@ -378,6 +394,10 @@ const generatePO = async () => {
                     qty: split.qty,
                     price: split.price,
                     discount_percent: split.discount_percent || 0,
+
+                    specification: (split.specification || '').trim() || null,
+
+                    brand: (split.brand || '').trim() || null,
                     discount_amount: split.discount_amount || 0,
                     arrival_date: prItem?.arrival_date || null,
                     source: 'pr_foods',
@@ -886,6 +906,8 @@ onMounted(async () => {
                                                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Tgl Kedatangan</th>
                                                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Notes</th>
                                                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Supplier</th>
+<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Spesifikasi</th>
+<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Merk</th>
                                                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Price</th>
                                                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Diskon %</th>
                                                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Diskon (Rp)</th>
@@ -931,6 +953,8 @@ onMounted(async () => {
                                                                         class="w-40"
                                                                     />
                                                                 </td>
+<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><input type="text" v-model="split.specification" maxlength="255" placeholder="Opsional" class="w-36 border rounded px-2 py-1" /></td>
+<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><input type="text" v-model="split.brand" maxlength="100" placeholder="Opsional" class="w-28 border rounded px-2 py-1" /></td>
                                                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                                                                     <input type="number" v-model="split.price" placeholder="Enter price" class="w-24 border rounded px-2 py-1" />
                                                                     <div>
@@ -1047,6 +1071,8 @@ onMounted(async () => {
                                                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Unit</th>
                                                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Notes</th>
                                                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Supplier</th>
+<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Spesifikasi</th>
+<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Merk</th>
                                                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Price</th>
                                                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Diskon %</th>
                                                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Diskon (Rp)</th>
@@ -1091,6 +1117,8 @@ onMounted(async () => {
                                                                             class="w-40"
                                                                         />
                                                                     </td>
+<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><input type="text" v-model="split.specification" maxlength="255" placeholder="Opsional" class="w-36 border rounded px-2 py-1" /></td>
+<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900"><input type="text" v-model="split.brand" maxlength="100" placeholder="Opsional" class="w-28 border rounded px-2 py-1" /></td>
                                                                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                                                                         <input type="number" v-model="split.price" placeholder="Enter price" class="w-24 border rounded px-2 py-1" />
                                                                         <div>

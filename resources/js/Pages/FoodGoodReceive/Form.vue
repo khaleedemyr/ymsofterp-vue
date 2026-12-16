@@ -78,6 +78,11 @@
                 <tr v-for="(item, idx) in divisionGroup" :key="item.id">
                   <td class="px-2 py-1">
                     {{ item.item_name }} <span class='text-xs text-gray-400'>({{ item.unit_name }})</span>
+                    <div v-if="item.brand || item.specification" class="text-xs text-gray-500">
+                      <span v-if="item.brand">Merk: {{ item.brand }}</span>
+                      <span v-if="item.brand && item.specification"> | </span>
+                      <span v-if="item.specification">Spesifikasi: {{ item.specification }}</span>
+                    </div>
                     <button type="button" class="ml-1 px-2 py-1 rounded bg-yellow-100 text-yellow-800 text-xs font-semibold hover:bg-yellow-200 border border-yellow-300 flex items-center gap-1" @click="openSpsModal(item)" :disabled="!item.item_id">
                       <i class="fa fa-info-circle"></i> SPS
                     </button>

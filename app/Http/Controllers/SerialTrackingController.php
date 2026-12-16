@@ -604,6 +604,8 @@ class SerialTrackingController extends Controller
         's.is_received',
         's.generated_at',
         's.cost_small',
+        's.specification',
+        's.brand',
         's.out_delivery_order_id as do_id',
         'do.number as do_number'
       )
@@ -700,6 +702,8 @@ class SerialTrackingController extends Controller
         'item_id' => $serial->item_id,
         'item_name' => $serial->item_name,
         'item_sku' => $serial->item_sku,
+        'specification' => $serial->specification ?? null,
+        'brand' => $serial->brand ?? null,
         'unit_name' => $serial->unit_name,
         'repack_unit_name' => $serial->repack_unit_name,
         'repack_qty' => $serial->repack_qty,

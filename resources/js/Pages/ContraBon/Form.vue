@@ -113,6 +113,8 @@ const form = useForm({
     // Fix: Tambahkan item_name dan unit_name dari relasi jika ada
     item_name: i.item?.name || i.item_name || null,
     unit_name: i.unit?.name || i.unit_name || null,
+    specification: i.specification || null,
+    brand: i.brand || null,
     // Source info untuk multiple sources
     source_type: props.contraBon?.source_type || 'purchase_order',
     source_id: props.contraBon?.source_id || '',
@@ -799,6 +801,8 @@ async function selectPOFromModal(po) {
       unit_id: item.unit_id,
         item_name: itemName, // Langsung gunakan dari API
         unit_name: unitName, // Langsung gunakan dari API
+      specification: item.specification || null,
+      brand: item.brand || null,
       quantity: item.qty_received,
       price: item.po_price,
       discount_percent: item.discount_percent || 0,
@@ -2018,6 +2022,8 @@ function getUnitName(item) {
                      <template v-else>
                        {{ getItemName(item) }}
                      </template>
+                     <div v-if="item.specification" class="text-xs text-gray-500">Spesifikasi: {{ item.specification }}</div>
+                     <div v-if="item.brand" class="text-xs text-gray-500">Merk: {{ item.brand }}</div>
                    </td>
                    <td class="px-3 py-2 min-w-[100px]">
                      {{ item.quantity }}

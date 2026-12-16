@@ -289,6 +289,8 @@ class PurchaseOrderFoodsController extends Controller
             'items_by_supplier.*.*.price' => 'required|numeric|min:0',
             'items_by_supplier.*.*.discount_percent' => 'nullable|numeric|min:0|max:100',
             'items_by_supplier.*.*.discount_amount' => 'nullable|numeric|min:0',
+            'items_by_supplier.*.*.specification' => 'nullable|string|max:255',
+            'items_by_supplier.*.*.brand' => 'nullable|string|max:100',
             'discount_total_percent' => 'nullable|numeric|min:0|max:100',
             'discount_total_amount' => 'nullable|numeric|min:0',
             'ppn_enabled' => 'boolean',
@@ -330,6 +332,8 @@ class PurchaseOrderFoodsController extends Controller
                             'arrival_date' => $item['arrival_date'] ?? null,
                             'ro_id' => $item['ro_id'] ?? null,
                             'ro_number' => $item['ro_number'] ?? null,
+                            'specification' => isset($item['specification']) && trim((string) $item['specification']) !== '' ? trim($item['specification']) : null,
+                            'brand' => isset($item['brand']) && trim((string) $item['brand']) !== '' ? trim($item['brand']) : null,
                         ];
                     });
                 });
@@ -703,6 +707,8 @@ class PurchaseOrderFoodsController extends Controller
                         'source_id' => $sourceId,
                         'ro_id' => $itemData['ro_id'] ?? null,
                         'ro_number' => $itemData['ro_number'] ?? null,
+                        'specification' => $itemData['specification'] ?? null,
+                        'brand' => $itemData['brand'] ?? null,
                     ];
 
 
@@ -1272,10 +1278,14 @@ class PurchaseOrderFoodsController extends Controller
             'items.*.id' => 'nullable|exists:purchase_order_food_items,id',
             'items.*.price' => 'required|numeric|min:0',
             'items.*.total' => 'required|numeric|min:0',
+            'items.*.specification' => 'nullable|string|max:255',
+            'items.*.brand' => 'nullable|string|max:100',
             'new_items' => 'nullable|array',
             'new_items.*.item.id' => 'required|exists:items,id',
             'new_items.*.quantity' => 'required|numeric|min:0',
             'new_items.*.price' => 'required|numeric|min:0',
+            'new_items.*.specification' => 'nullable|string|max:255',
+            'new_items.*.brand' => 'nullable|string|max:100',
             'deleted_items' => 'nullable|array',
             'deleted_items.*' => 'exists:purchase_order_food_items,id',
         ]);
@@ -1295,6 +1305,8 @@ class PurchaseOrderFoodsController extends Controller
                         ->update([
                             'price' => $item['price'],
                             'total' => $item['total'],
+                            'specification' => isset($item['specification']) && trim((string) $item['specification']) !== '' ? trim($item['specification']) : null,
+                            'brand' => isset($item['brand']) && trim((string) $item['brand']) !== '' ? trim($item['brand']) : null,
                         ]);
                 }
             }
@@ -1341,6 +1353,8 @@ class PurchaseOrderFoodsController extends Controller
                         'unit_id' => $unitId, // FIXED: Use correct unit_id
                         'created_by' => auth()->id(),
                         'pr_food_item_id' => $newItem['pr_food_item_id'] ?? null, // Reference to PR item if available
+                        'specification' => isset($newItem['specification']) && trim((string) $newItem['specification']) !== '' ? trim($newItem['specification']) : null,
+                        'brand' => isset($newItem['brand']) && trim((string) $newItem['brand']) !== '' ? trim($newItem['brand']) : null,
                     ]);
                 }
             }
@@ -1482,6 +1496,8 @@ class PurchaseOrderFoodsController extends Controller
 
             return [
                 'name' => $name ?: '-',
+                'specification' => $item->specification ?: null,
+                'brand' => $item->brand ?: null,
                 'qty' => number_format((float) $item->quantity, 2, ',', '.'),
                 'unit' => $unitName ?: '-',
                 'price' => $formatMoney($item->price),

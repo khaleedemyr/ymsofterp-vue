@@ -210,7 +210,11 @@
                   </thead>
                   <tbody class="bg-white divide-y divide-gray-200">
                     <tr v-for="item in contraBon.items" :key="item.id">
-                      <td class="px-6 py-4 whitespace-nowrap">{{ item.item?.name }}</td>
+                      <td class="px-6 py-4 whitespace-nowrap">
+                        {{ item.item?.name }}
+                        <div v-if="item.specification" class="text-xs text-gray-500">Spesifikasi: {{ item.specification }}</div>
+                        <div v-if="item.brand" class="text-xs text-gray-500">Merk: {{ item.brand }}</div>
+                      </td>
                       <td class="px-6 py-4 whitespace-nowrap">{{ item.quantity }}</td>
                       <td class="px-6 py-4 whitespace-nowrap">{{ item.unit?.name }}</td>
                       <td class="px-6 py-4 whitespace-nowrap">{{ formatRupiah(item.price) }}</td>
