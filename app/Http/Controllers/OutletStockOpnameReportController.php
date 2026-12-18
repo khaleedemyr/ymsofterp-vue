@@ -48,6 +48,7 @@ class OutletStockOpnameReportController extends Controller
             'outlets' => $outlets,
             'warehouseOutlets' => $warehouseOutlets,
             'totals' => $totals,
+            'statuses' => ['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'COMPLETED', 'VOIDED'],
             'pagination' => [
                 'current_page' => $filters['page'],
                 'per_page' => $filters['per_page'],
@@ -57,11 +58,15 @@ class OutletStockOpnameReportController extends Controller
             'filters' => [
                 'outlet_id' => $filters['outlet_id'],
                 'warehouse_outlet_id' => $filters['warehouse_outlet_id'],
-                'date' => $filters['date'],
+                'status' => $filters['status'],
+                'date_from' => $filters['date_from'],
+                'date_to' => $filters['date_to'],
                 'search' => $filters['search'],
+                'only_diff' => $filters['only_diff'],
                 'per_page' => $filters['per_page'],
                 'page' => $filters['page'],
             ],
+            'dataLoaded' => $loadData,
             'user_outlet_id' => $user->id_outlet ?? null,
         ]);
     }
@@ -90,17 +95,13 @@ class OutletStockOpnameReportController extends Controller
                     $item['item_code'],
                     $item['item_name'],
                     $item['category_name'],
-                    $item['qty_system_small'],
-                    $item['qty_system_medium'],
-                    $item['qty_system_large'],
                     $item['qty_physical_small'],
-                    $item['qty_physical_medium'],
-                    $item['qty_physical_large'],
+                    $item['qty_system_small'],
                     $item['qty_diff_small'],
-                    $item['qty_diff_medium'],
-                    $item['qty_diff_large'],
+                    $item['value_physical'],
+                    $item['value_system'],
+                    $item['value_diff'],
                     $item['mac_before'],
-                    $item['value_adjustment'],
                     $item['reason'] ?: '-',
                 ];
             }
@@ -137,8 +138,11 @@ class OutletStockOpnameReportController extends Controller
             'filters' => [
                 'outlet_name' => $outletName,
                 'warehouse_name' => $warehouseName,
-                'date' => $filters['date'],
+                'status' => $filters['status'],
+                'date_from' => $filters['date_from'],
+                'date_to' => $filters['date_to'],
                 'search' => $filters['search'],
+                'only_diff' => $filters['only_diff'],
             ],
             'generatedAt' => now()->format('d/m/Y H:i'),
         ])->setPaper('a4', 'landscape');
@@ -155,11 +159,18 @@ class OutletStockOpnameReportController extends Controller
             $outletId = $user->id_outlet;
         }
 
+        // Backward compatible: single `date` → date_from/date_to
+        $dateFrom = $request->input('date_from', $request->input('date'));
+        $dateTo = $request->input('date_to', $request->input('date'));
+
         return [
             'outlet_id' => $outletId,
             'warehouse_outlet_id' => $request->input('warehouse_outlet_id'),
-            'date' => $request->input('date'),
-            'search' => $request->input('search', ''),
+            'status' => $request->input('status'),
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'search' => trim((string) $request->input('search', '')),
+            'only_diff' => $request->boolean('only_diff'),
             'per_page' => (int) $request->input('per_page', 50),
             'page' => max(1, (int) $request->input('page', 1)),
         ];
@@ -215,11 +226,29 @@ class OutletStockOpnameReportController extends Controller
             $query->where('warehouse_outlet_id', $filters['warehouse_outlet_id']);
         }
 
-        if ($filters['date']) {
-            $query->whereDate('opname_date', $filters['date']);
+        if ($filters['status']) {
+            $query->where('status', $filters['status']);
         }
 
-        if ($filters['search']) {
+        if ($filters['date_from']) {
+            $query->whereDate('opname_date', '>=', $filters['date_from']);
+        }
+
+        if ($filters['date_to']) {
+            $query->whereDate('opname_date', '<=', $filters['date_to']);
+        }
+
+        if ($filters['only_diff']) {
+            $query->whereHas('items', function ($q) {
+                $q->where(function ($inner) {
+                    $inner->where('qty_diff_small', '!=', 0)
+                        ->orWhere('qty_diff_medium', '!=', 0)
+                        ->orWhere('qty_diff_large', '!=', 0);
+                });
+            });
+        }
+
+        if ($filters['search'] !== '') {
             $search = $filters['search'];
             $query->where(function ($q) use ($search) {
                 $q->where('opname_number', 'like', "%{$search}%")
@@ -249,25 +278,35 @@ class OutletStockOpnameReportController extends Controller
                 $inventoryItem = $item->inventoryItem ?? null;
                 $itemData = $inventoryItem->item ?? null;
                 $category = $itemData->category ?? null;
+                $mac = (float) ($item->mac_before ?? 0);
+                $qtySystem = (float) $item->qty_system_small;
+                $qtyPhysical = (float) $item->qty_physical_small;
+                $qtyDiff = (float) $item->qty_diff_small;
+                $valueSystem = round($qtySystem * $mac, 2);
+                $valuePhysical = round($qtyPhysical * $mac, 2);
+                $valueDiff = (float) ($item->value_adjustment ?? round($qtyDiff * $mac, 2));
 
                 return [
                     'id' => $item->id,
                     'item_code' => $itemData->sku ?? '-',
                     'item_name' => $itemData->name ?? '-',
                     'category_name' => $category->name ?? '-',
-                    'qty_system_small' => (float) $item->qty_system_small,
+                    'qty_system_small' => $qtySystem,
                     'qty_system_medium' => (float) $item->qty_system_medium,
                     'qty_system_large' => (float) $item->qty_system_large,
-                    'qty_physical_small' => (float) $item->qty_physical_small,
+                    'qty_physical_small' => $qtyPhysical,
                     'qty_physical_medium' => (float) $item->qty_physical_medium,
                     'qty_physical_large' => (float) $item->qty_physical_large,
-                    'qty_diff_small' => (float) $item->qty_diff_small,
+                    'qty_diff_small' => $qtyDiff,
                     'qty_diff_medium' => (float) $item->qty_diff_medium,
                     'qty_diff_large' => (float) $item->qty_diff_large,
                     'reason' => $item->reason,
-                    'mac_before' => (float) $item->mac_before,
+                    'mac_before' => $mac,
                     'mac_after' => (float) $item->mac_after,
-                    'value_adjustment' => (float) $item->value_adjustment,
+                    'value_system' => $valueSystem,
+                    'value_physical' => $valuePhysical,
+                    'value_diff' => $valueDiff,
+                    'value_adjustment' => $valueDiff,
                     'small_unit_name' => $itemData && $itemData->smallUnit ? $itemData->smallUnit->name : '-',
                     'medium_unit_name' => $itemData && $itemData->mediumUnit ? $itemData->mediumUnit->name : '-',
                     'large_unit_name' => $itemData && $itemData->largeUnit ? $itemData->largeUnit->name : '-',
@@ -295,8 +334,16 @@ class OutletStockOpnameReportController extends Controller
                 'created_at' => $stockOpname->created_at ? Carbon::parse($stockOpname->created_at)->format('Y-m-d H:i:s') : null,
                 'items' => $items,
                 'items_count' => $items->count(),
+                'diff_items_count' => $items->filter(function ($item) {
+                    return abs($item['qty_diff_small']) > 0.0001
+                        || abs($item['qty_diff_medium']) > 0.0001
+                        || abs($item['qty_diff_large']) > 0.0001;
+                })->count(),
                 'approvers' => $approvers,
-                'total_value_adjustment' => $items->sum('value_adjustment'),
+                'total_value_system' => $items->sum('value_system'),
+                'total_value_physical' => $items->sum('value_physical'),
+                'total_value_diff' => $items->sum('value_diff'),
+                'total_value_adjustment' => $items->sum('value_diff'),
             ];
         });
     }
@@ -307,6 +354,9 @@ class OutletStockOpnameReportController extends Controller
             'total_qty_diff_small' => 0,
             'total_qty_diff_medium' => 0,
             'total_qty_diff_large' => 0,
+            'total_value_system' => 0,
+            'total_value_physical' => 0,
+            'total_value_diff' => 0,
             'total_value_adjustment' => 0,
         ];
     }
@@ -321,10 +371,23 @@ class OutletStockOpnameReportController extends Controller
             ->when($filters['warehouse_outlet_id'], function ($q) use ($filters) {
                 $q->where('opnames.warehouse_outlet_id', $filters['warehouse_outlet_id']);
             })
-            ->when($filters['date'], function ($q) use ($filters) {
-                $q->whereDate('opnames.opname_date', $filters['date']);
+            ->when($filters['status'], function ($q) use ($filters) {
+                $q->where('opnames.status', $filters['status']);
             })
-            ->when($filters['search'], function ($q) use ($filters) {
+            ->when($filters['date_from'], function ($q) use ($filters) {
+                $q->whereDate('opnames.opname_date', '>=', $filters['date_from']);
+            })
+            ->when($filters['date_to'], function ($q) use ($filters) {
+                $q->whereDate('opnames.opname_date', '<=', $filters['date_to']);
+            })
+            ->when($filters['only_diff'], function ($q) {
+                $q->where(function ($inner) {
+                    $inner->where('items.qty_diff_small', '!=', 0)
+                        ->orWhere('items.qty_diff_medium', '!=', 0)
+                        ->orWhere('items.qty_diff_large', '!=', 0);
+                });
+            })
+            ->when($filters['search'] !== '', function ($q) use ($filters) {
                 $search = $filters['search'];
                 $q->where(function ($inner) use ($search) {
                     $inner->where('opnames.opname_number', 'like', "%{$search}%")
@@ -335,15 +398,22 @@ class OutletStockOpnameReportController extends Controller
                 DB::raw('SUM(items.qty_diff_small) as total_qty_diff_small'),
                 DB::raw('SUM(items.qty_diff_medium) as total_qty_diff_medium'),
                 DB::raw('SUM(items.qty_diff_large) as total_qty_diff_large'),
-                DB::raw('SUM(items.value_adjustment) as total_value_adjustment')
+                DB::raw('SUM(items.qty_system_small * COALESCE(items.mac_before, 0)) as total_value_system'),
+                DB::raw('SUM(items.qty_physical_small * COALESCE(items.mac_before, 0)) as total_value_physical'),
+                DB::raw('SUM(items.value_adjustment) as total_value_diff')
             )
             ->first();
+
+        $valueDiff = (float) ($totals->total_value_diff ?? 0);
 
         return [
             'total_qty_diff_small' => (float) ($totals->total_qty_diff_small ?? 0),
             'total_qty_diff_medium' => (float) ($totals->total_qty_diff_medium ?? 0),
             'total_qty_diff_large' => (float) ($totals->total_qty_diff_large ?? 0),
-            'total_value_adjustment' => (float) ($totals->total_value_adjustment ?? 0),
+            'total_value_system' => (float) ($totals->total_value_system ?? 0),
+            'total_value_physical' => (float) ($totals->total_value_physical ?? 0),
+            'total_value_diff' => $valueDiff,
+            'total_value_adjustment' => $valueDiff,
         ];
     }
 }

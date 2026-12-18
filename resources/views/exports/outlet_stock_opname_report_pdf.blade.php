@@ -2,7 +2,7 @@
 <html>
 <head>
     <meta charset="UTF-8">
-    <title>Outlet Stock Opname Report</title>
+    <title>Report Stock Opname Outlet</title>
     <style>
         @page { margin: 10mm; }
         body {
@@ -102,7 +102,7 @@
 </head>
 <body>
     <div class="header">
-        <h1>Outlet Stock Opname Report</h1>
+        <h1>Report Stock Opname Outlet</h1>
         <div class="sub">Generated at {{ $generatedAt }}</div>
     </div>
 
@@ -114,30 +114,40 @@
             <td>{{ $filters['warehouse_name'] ?? 'Semua' }}</td>
         </tr>
         <tr>
-            <td class="label">Tanggal</td>
-            <td>{{ $filters['date'] ?: 'Semua' }}</td>
+            <td class="label">Periode</td>
+            <td>
+                {{ ($filters['date_from'] ?? '') ?: 'Semua' }}
+                s/d
+                {{ ($filters['date_to'] ?? '') ?: 'Semua' }}
+            </td>
+            <td class="label">Status</td>
+            <td>{{ $filters['status'] ?: 'Semua' }}</td>
+        </tr>
+        <tr>
             <td class="label">Search</td>
             <td>{{ $filters['search'] ?: '-' }}</td>
+            <td class="label">Hanya Selisih</td>
+            <td>{{ !empty($filters['only_diff']) ? 'Ya' : 'Tidak' }}</td>
         </tr>
     </table>
 
     <table class="summary">
         <tr>
             <td>
-                <div class="title">Total Selisih Qty Small</div>
+                <div class="title">Total Nilai System</div>
+                <div class="value">Rp {{ number_format($totals['total_value_system'] ?? 0, 2, ',', '.') }}</div>
+            </td>
+            <td>
+                <div class="title">Total Nilai Fisik</div>
+                <div class="value">Rp {{ number_format($totals['total_value_physical'] ?? 0, 2, ',', '.') }}</div>
+            </td>
+            <td>
+                <div class="title">Total Nilai Selisih</div>
+                <div class="value">Rp {{ number_format($totals['total_value_diff'] ?? 0, 2, ',', '.') }}</div>
+            </td>
+            <td>
+                <div class="title">Total Selisih Qty (S)</div>
                 <div class="value">{{ number_format($totals['total_qty_diff_small'] ?? 0, 2, ',', '.') }}</div>
-            </td>
-            <td>
-                <div class="title">Total Selisih Qty Medium</div>
-                <div class="value">{{ number_format($totals['total_qty_diff_medium'] ?? 0, 2, ',', '.') }}</div>
-            </td>
-            <td>
-                <div class="title">Total Selisih Qty Large</div>
-                <div class="value">{{ number_format($totals['total_qty_diff_large'] ?? 0, 2, ',', '.') }}</div>
-            </td>
-            <td>
-                <div class="title">Total Value Adjustment</div>
-                <div class="value">Rp {{ number_format($totals['total_value_adjustment'] ?? 0, 2, ',', '.') }}</div>
             </td>
         </tr>
     </table>
@@ -149,54 +159,38 @@
             &nbsp;|&nbsp; {{ $opname['outlet'] }} / {{ $opname['warehouse_outlet'] }}
             &nbsp;|&nbsp; {{ $opname['status'] }}
             &nbsp;|&nbsp; Items: {{ $opname['items_count'] }}
-            &nbsp;|&nbsp; Adj: Rp {{ number_format($opname['total_value_adjustment'], 2, ',', '.') }}
+            &nbsp;|&nbsp; Selisih: Rp {{ number_format($opname['total_value_diff'], 2, ',', '.') }}
         </div>
 
         <table class="items">
             <thead>
                 <tr>
                     <th style="width: 3%;">No</th>
-                    <th style="width: 9%;">Item Code</th>
-                    <th style="width: 16%;">Item Name</th>
-                    <th style="width: 9%;">Category</th>
-                    <th style="width: 10%;">Qty System</th>
-                    <th style="width: 10%;">Qty Physical</th>
-                    <th style="width: 10%;">Selisih</th>
-                    <th style="width: 8%;" class="right">Last Cost</th>
-                    <th style="width: 10%;" class="right">Value Adj</th>
-                    <th style="width: 15%;">Reason</th>
+                    <th style="width: 16%;">Nama Item</th>
+                    <th style="width: 8%;" class="right">Qty Fisik</th>
+                    <th style="width: 8%;" class="right">Qty System</th>
+                    <th style="width: 8%;" class="right">Selisih</th>
+                    <th style="width: 10%;" class="right">Nilai Fisik</th>
+                    <th style="width: 10%;" class="right">Nilai System</th>
+                    <th style="width: 10%;" class="right">Nilai Selisih</th>
+                    <th style="width: 19%;">Reason</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach($opname['items'] as $index => $item)
                     @php
-                        $diffClassS = ($item['qty_diff_small'] ?? 0) < 0 ? 'neg' : (($item['qty_diff_small'] ?? 0) > 0 ? 'pos' : '');
-                        $diffClassM = ($item['qty_diff_medium'] ?? 0) < 0 ? 'neg' : (($item['qty_diff_medium'] ?? 0) > 0 ? 'pos' : '');
-                        $diffClassL = ($item['qty_diff_large'] ?? 0) < 0 ? 'neg' : (($item['qty_diff_large'] ?? 0) > 0 ? 'pos' : '');
-                        $valClass = ($item['value_adjustment'] ?? 0) < 0 ? 'neg' : (($item['value_adjustment'] ?? 0) > 0 ? 'pos' : '');
+                        $diffClass = ($item['qty_diff_small'] ?? 0) < 0 ? 'neg' : (($item['qty_diff_small'] ?? 0) > 0 ? 'pos' : '');
+                        $valClass = ($item['value_diff'] ?? 0) < 0 ? 'neg' : (($item['value_diff'] ?? 0) > 0 ? 'pos' : '');
                     @endphp
                     <tr>
                         <td>{{ $index + 1 }}</td>
-                        <td>{{ $item['item_code'] }}</td>
                         <td>{{ $item['item_name'] }}</td>
-                        <td>{{ $item['category_name'] }}</td>
-                        <td>
-                            S: {{ number_format($item['qty_system_small'], 2, ',', '.') }} {{ $item['small_unit_name'] }}<br>
-                            M: {{ number_format($item['qty_system_medium'], 2, ',', '.') }} {{ $item['medium_unit_name'] }}<br>
-                            L: {{ number_format($item['qty_system_large'], 2, ',', '.') }} {{ $item['large_unit_name'] }}
-                        </td>
-                        <td>
-                            S: {{ number_format($item['qty_physical_small'], 2, ',', '.') }} {{ $item['small_unit_name'] }}<br>
-                            M: {{ number_format($item['qty_physical_medium'], 2, ',', '.') }} {{ $item['medium_unit_name'] }}<br>
-                            L: {{ number_format($item['qty_physical_large'], 2, ',', '.') }} {{ $item['large_unit_name'] }}
-                        </td>
-                        <td>
-                            <span class="{{ $diffClassS }}">S: {{ number_format($item['qty_diff_small'], 2, ',', '.') }}</span><br>
-                            <span class="{{ $diffClassM }}">M: {{ number_format($item['qty_diff_medium'], 2, ',', '.') }}</span><br>
-                            <span class="{{ $diffClassL }}">L: {{ number_format($item['qty_diff_large'], 2, ',', '.') }}</span>
-                        </td>
-                        <td class="right">{{ number_format($item['mac_before'], 2, ',', '.') }}</td>
-                        <td class="right {{ $valClass }}">{{ number_format($item['value_adjustment'], 2, ',', '.') }}</td>
+                        <td class="right">{{ number_format($item['qty_physical_small'], 2, ',', '.') }} {{ $item['small_unit_name'] }}</td>
+                        <td class="right">{{ number_format($item['qty_system_small'], 2, ',', '.') }} {{ $item['small_unit_name'] }}</td>
+                        <td class="right {{ $diffClass }}">{{ number_format($item['qty_diff_small'], 2, ',', '.') }}</td>
+                        <td class="right">{{ number_format($item['value_physical'], 2, ',', '.') }}</td>
+                        <td class="right">{{ number_format($item['value_system'], 2, ',', '.') }}</td>
+                        <td class="right {{ $valClass }}">{{ number_format($item['value_diff'], 2, ',', '.') }}</td>
                         <td>{{ $item['reason'] ?: '-' }}</td>
                     </tr>
                 @endforeach
@@ -206,6 +200,6 @@
         <p>Tidak ada data untuk diekspor.</p>
     @endforelse
 
-    <div class="footer">Outlet Stock Opname Report • {{ $generatedAt }}</div>
+    <div class="footer">Report Stock Opname Outlet • {{ $generatedAt }}</div>
 </body>
 </html>

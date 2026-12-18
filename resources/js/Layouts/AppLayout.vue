@@ -483,6 +483,12 @@ const menuGroups = [
                 code: 'item_price_spec_report',
             },
             {
+                name: () => t('sidebar.menus.outlet_stock_opname_report'),
+                icon: 'fa-solid fa-clipboard-list',
+                route: '/outlet-stock-opname-report',
+                code: 'outlet_stock_opname_report',
+            },
+            {
                 name: () => t('sidebar.menus.mac_report'),
                 icon: 'fa-solid fa-chart-line',
                 route: '/mac-report',

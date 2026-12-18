@@ -262,6 +262,7 @@ export default {
     "kelola_return_outlet": "Kelola Retur Outlet",
     "laporan_perubahan_harga_po": "Laporan Perubahan Harga PO",
     "item_price_spec_report": "Report Harga Item (Spesifikasi & Merk)",
+    "outlet_stock_opname_report": "Report Stock Opname Outlet",
     "mac_report": "Laporan MAC",
     "outlet_mac_anomaly": "Anomali MAC Outlet",
     "outlet_mac_tracking": "Pelacakan MAC Outlet",
