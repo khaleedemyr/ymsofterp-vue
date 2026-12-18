@@ -245,12 +245,18 @@ class StockOpnameController extends Controller
         $query = DB::table('outlet_food_inventory_stocks as s')
             ->join('outlet_food_inventory_items as fi', 's.inventory_item_id', '=', 'fi.id')
             ->join('items as i', 'fi.item_id', '=', 'i.id')
-            ->leftJoin('categories as c', 'i.category_id', '=', 'c.id')
+            ->join('categories as c', 'i.category_id', '=', 'c.id')
             ->leftJoin('units as us', 'i.small_unit_id', '=', 'us.id')
             ->leftJoin('units as um', 'i.medium_unit_id', '=', 'um.id')
             ->leftJoin('units as ul', 'i.large_unit_id', '=', 'ul.id')
             ->where('s.id_outlet', $outletId)
             ->where('s.warehouse_outlet_id', $warehouseOutletId)
+            ->where(function ($q) {
+                $q->where('c.show_pos', '0')->orWhere('c.show_pos', 0);
+            })
+            ->where(function ($q) {
+                $q->where('c.is_asset', '0')->orWhere('c.is_asset', 0);
+            })
             ->select(
                 'fi.id as inventory_item_id',
                 'i.id as item_id',
@@ -2409,13 +2415,19 @@ class StockOpnameController extends Controller
             $rec = DB::table('outlet_food_inventory_stocks as s')
                 ->join('outlet_food_inventory_items as fi', 's.inventory_item_id', '=', 'fi.id')
                 ->join('items as i', 'fi.item_id', '=', 'i.id')
-                ->leftJoin('categories as c', 'i.category_id', '=', 'c.id')
+                ->join('categories as c', 'i.category_id', '=', 'c.id')
                 ->leftJoin('units as us', 'i.small_unit_id', '=', 'us.id')
                 ->leftJoin('units as um', 'i.medium_unit_id', '=', 'um.id')
                 ->leftJoin('units as ul', 'i.large_unit_id', '=', 'ul.id')
                 ->where('s.id_outlet', $outletId)
                 ->where('s.warehouse_outlet_id', $warehouseOutletId)
                 ->where('i.name', $namaItem)
+                ->where(function ($q) {
+                    $q->where('c.show_pos', '0')->orWhere('c.show_pos', 0);
+                })
+                ->where(function ($q) {
+                    $q->where('c.is_asset', '0')->orWhere('c.is_asset', 0);
+                })
                 ->when($kategori !== '', function ($q) use ($kategori) {
                     $q->where('c.name', $kategori);
                 })

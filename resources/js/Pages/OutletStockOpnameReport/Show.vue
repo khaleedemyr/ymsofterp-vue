@@ -148,7 +148,7 @@
 
       <div class="bg-white rounded-xl shadow-lg overflow-x-auto">
         <table class="min-w-full divide-y divide-gray-200 text-sm">
-          <thead class="bg-gray-50 sticky top-[8.5rem] z-10">
+          <thead class="bg-gray-50">
             <tr>
               <th class="px-3 py-3 text-left text-xs font-bold text-gray-600 uppercase">Nama Item</th>
               <th class="px-3 py-3 text-right text-xs font-bold text-gray-600 uppercase">Qty Fisik</th>

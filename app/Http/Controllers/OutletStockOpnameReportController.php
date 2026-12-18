@@ -33,8 +33,11 @@ class OutletStockOpnameReportController extends Controller
             $stockOpnames = (clone $query)
                 ->with(['outlet', 'warehouseOutlet', 'creator'])
                 ->withCount([
-                    'items',
+                    'items as items_count' => function ($q) {
+                        $this->constrainNonPosNonAssetItems($q);
+                    },
                     'items as diff_items_count' => function ($q) {
+                        $this->constrainNonPosNonAssetItems($q);
                         $q->where(function ($inner) {
                             $inner->where('qty_diff_small', '!=', 0)
                                 ->orWhere('qty_diff_medium', '!=', 0)
@@ -42,7 +45,11 @@ class OutletStockOpnameReportController extends Controller
                         });
                     },
                 ])
-                ->withSum('items as total_value_diff', 'value_adjustment')
+                ->withSum([
+                    'items as total_value_diff' => function ($q) {
+                        $this->constrainNonPosNonAssetItems($q);
+                    },
+                ], 'value_adjustment')
                 ->orderBy('opname_date', 'desc')
                 ->orderBy('id', 'desc')
                 ->skip(($filters['page'] - 1) * $filters['per_page'])
@@ -338,7 +345,18 @@ class OutletStockOpnameReportController extends Controller
         $category = $detailFilters['category'] ?? '';
         $subCategory = $detailFilters['sub_category'] ?? '';
 
-        $items = $stockOpname->items->map(function ($item) {
+        $items = $stockOpname->items->filter(function ($item) {
+            $cat = optional(optional(optional($item->inventoryItem)->item)->category);
+            if (!$cat || !isset($cat->id)) {
+                return false;
+            }
+            $showPos = $cat->show_pos;
+            $isAsset = $cat->is_asset;
+            $showPosOk = $showPos === 0 || $showPos === '0' || $showPos === false;
+            $isAssetOk = $isAsset === 0 || $isAsset === '0' || $isAsset === false;
+
+            return $showPosOk && $isAssetOk;
+        })->map(function ($item) {
             $inventoryItem = $item->inventoryItem ?? null;
             $itemData = $inventoryItem->item ?? null;
             $cat = $itemData->category ?? null;
@@ -489,6 +507,20 @@ class OutletStockOpnameReportController extends Controller
         ];
     }
 
+    /**
+     * Hanya item kategori non-POS (show_pos=0) dan non-asset (is_asset=0).
+     */
+    private function constrainNonPosNonAssetItems($query): void
+    {
+        $query->whereHas('inventoryItem.item.category', function ($q) {
+            $q->where(function ($inner) {
+                $inner->where('show_pos', '0')->orWhere('show_pos', 0);
+            })->where(function ($inner) {
+                $inner->where('is_asset', '0')->orWhere('is_asset', 0);
+            });
+        });
+    }
+
     private function emptyTotals(): array
     {
         return [
@@ -506,6 +538,15 @@ class OutletStockOpnameReportController extends Controller
     {
         $totals = DB::table('outlet_stock_opname_items as items')
             ->join('outlet_stock_opnames as opnames', 'items.stock_opname_id', '=', 'opnames.id')
+            ->join('outlet_food_inventory_items as fi', 'items.inventory_item_id', '=', 'fi.id')
+            ->join('items as i', 'fi.item_id', '=', 'i.id')
+            ->join('categories as c', 'i.category_id', '=', 'c.id')
+            ->where(function ($q) {
+                $q->where('c.show_pos', '0')->orWhere('c.show_pos', 0);
+            })
+            ->where(function ($q) {
+                $q->where('c.is_asset', '0')->orWhere('c.is_asset', 0);
+            })
             ->when($filters['outlet_id'], function ($q) use ($filters) {
                 $q->where('opnames.outlet_id', $filters['outlet_id']);
             })
