@@ -92,26 +92,35 @@
         </div>
       </div>
 
-      <div class="bg-white rounded-xl shadow p-4 mb-4 border">
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+      <div class="sticky top-16 z-20 bg-white/95 backdrop-blur rounded-xl shadow-md p-4 mb-4 border border-gray-200">
+        <div class="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
           <div class="md:col-span-2">
             <label class="block text-xs text-gray-500 mb-1">Cari item</label>
             <input
               v-model="filters.search"
               type="text"
-              placeholder="Nama item / kode / category / reason..."
+              placeholder="Nama item / kode / category / sub category / reason..."
               class="w-full border border-gray-300 rounded-md px-3 py-2"
               @keyup.enter="applyFilters"
             />
           </div>
           <div>
             <label class="block text-xs text-gray-500 mb-1">Category</label>
-            <select v-model="filters.category" class="w-full border border-gray-300 rounded-md px-3 py-2">
+            <select v-model="filters.category" class="w-full border border-gray-300 rounded-md px-3 py-2" @change="filters.sub_category = ''">
               <option value="">Semua Category</option>
               <option v-for="c in stockOpname.categories || []" :key="c" :value="c">{{ c }}</option>
             </select>
           </div>
-          <div class="flex flex-wrap gap-3 items-center">
+          <div>
+            <label class="block text-xs text-gray-500 mb-1">Sub Category</label>
+            <select v-model="filters.sub_category" class="w-full border border-gray-300 rounded-md px-3 py-2">
+              <option value="">Semua Sub Category</option>
+              <option v-for="s in filteredSubCategoryOptions" :key="s.category_name + '|' + s.name" :value="s.name">
+                {{ s.name }}
+              </option>
+            </select>
+          </div>
+          <div class="md:col-span-2 flex flex-wrap gap-3 items-center">
             <label class="inline-flex items-center gap-2 text-sm text-gray-700">
               <input type="checkbox" v-model="filters.only_diff" class="rounded border-gray-300" />
               Hanya selisih
@@ -128,9 +137,18 @@
         </div>
       </div>
 
+      <div class="flex gap-2 mb-3">
+        <button class="px-3 py-1 rounded-lg border bg-white text-sm font-semibold hover:bg-blue-50" @click="expandAll">
+          <i class="fa fa-angles-down mr-1"></i> Expand All
+        </button>
+        <button class="px-3 py-1 rounded-lg border bg-white text-sm font-semibold hover:bg-blue-50" @click="collapseAll">
+          <i class="fa fa-angles-up mr-1"></i> Collapse All
+        </button>
+      </div>
+
       <div class="bg-white rounded-xl shadow-lg overflow-x-auto">
         <table class="min-w-full divide-y divide-gray-200 text-sm">
-          <thead class="bg-gray-50">
+          <thead class="bg-gray-50 sticky top-[8.5rem] z-10">
             <tr>
               <th class="px-3 py-3 text-left text-xs font-bold text-gray-600 uppercase">Nama Item</th>
               <th class="px-3 py-3 text-right text-xs font-bold text-gray-600 uppercase">Qty Fisik</th>
@@ -143,43 +161,78 @@
               <th class="px-3 py-3 text-left text-xs font-bold text-gray-600 uppercase">Reason</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-gray-100">
-            <tr v-if="!items.length">
+          <tbody>
+            <tr v-if="!groups.length">
               <td colspan="9" class="px-4 py-8 text-center text-gray-500">Tidak ada item sesuai filter.</td>
             </tr>
-            <tr v-for="item in items" :key="item.id" class="hover:bg-gray-50 align-top">
-              <td class="px-3 py-3">
-                <div class="font-medium text-gray-900">{{ item.item_name }}</div>
-                <div class="text-xs text-gray-400">{{ item.item_code }} · {{ item.category_name }}</div>
-              </td>
-              <td class="px-3 py-3 text-right whitespace-nowrap">
-                <div>S: {{ formatNumber(item.qty_physical_small) }} <span class="text-xs text-gray-400">{{ item.small_unit_name }}</span></div>
-                <div>M: {{ formatNumber(item.qty_physical_medium) }} <span class="text-xs text-gray-400">{{ item.medium_unit_name }}</span></div>
-                <div>L: {{ formatNumber(item.qty_physical_large) }} <span class="text-xs text-gray-400">{{ item.large_unit_name }}</span></div>
-              </td>
-              <td class="px-3 py-3 text-right whitespace-nowrap">
-                <div>S: {{ formatNumber(item.qty_system_small) }} <span class="text-xs text-gray-400">{{ item.small_unit_name }}</span></div>
-                <div>M: {{ formatNumber(item.qty_system_medium) }} <span class="text-xs text-gray-400">{{ item.medium_unit_name }}</span></div>
-                <div>L: {{ formatNumber(item.qty_system_large) }} <span class="text-xs text-gray-400">{{ item.large_unit_name }}</span></div>
-              </td>
-              <td class="px-3 py-3 text-right whitespace-nowrap font-semibold">
-                <div :class="getValueClass(item.qty_diff_small)">S: {{ formatNumberWithSign(item.qty_diff_small) }}</div>
-                <div :class="getValueClass(item.qty_diff_medium)">M: {{ formatNumberWithSign(item.qty_diff_medium) }}</div>
-                <div :class="getValueClass(item.qty_diff_large)">L: {{ formatNumberWithSign(item.qty_diff_large) }}</div>
-              </td>
-              <td class="px-3 py-3 text-right whitespace-nowrap">
-                <div class="font-medium">{{ formatCurrency(item.mac_before) }}</div>
-                <div class="text-xs text-gray-400">/ {{ item.small_unit_name || 'unit' }}</div>
-              </td>
-              <td class="px-3 py-3 text-right whitespace-nowrap">{{ formatCurrency(item.value_physical) }}</td>
-              <td class="px-3 py-3 text-right whitespace-nowrap">{{ formatCurrency(item.value_system) }}</td>
-              <td class="px-3 py-3 text-right whitespace-nowrap font-semibold" :class="getValueClass(item.value_diff)">
-                {{ formatCurrencyWithSign(item.value_diff) }}
-              </td>
-              <td class="px-3 py-3 text-gray-700 max-w-xs whitespace-pre-line">{{ item.reason || '-' }}</td>
-            </tr>
+
+            <template v-for="group in groups" :key="group.name">
+              <tr class="bg-blue-100 cursor-pointer hover:bg-blue-200 border-t" @click="toggleCategory(group.name)">
+                <td colspan="9" class="px-3 py-2 font-bold text-blue-900">
+                  <i class="fa-solid mr-2" :class="isCategoryOpen(group.name) ? 'fa-chevron-down' : 'fa-chevron-right'"></i>
+                  {{ group.name }}
+                  <span class="ml-2 text-xs font-semibold text-blue-700">({{ group.count }} item)</span>
+                  <span class="ml-3 text-xs font-semibold" :class="getValueClass(group.total_value_diff)">
+                    Selisih: {{ formatCurrencyWithSign(group.total_value_diff) }}
+                  </span>
+                </td>
+              </tr>
+
+              <template v-if="isCategoryOpen(group.name)">
+                <template v-for="sub in group.sub_categories" :key="group.name + '|' + sub.name">
+                  <tr class="bg-gray-100 cursor-pointer hover:bg-gray-200" @click="toggleSub(group.name, sub.name)">
+                    <td colspan="9" class="px-3 py-2 pl-8 font-semibold text-gray-800">
+                      <i class="fa-solid mr-2" :class="isSubOpen(group.name, sub.name) ? 'fa-chevron-down' : 'fa-chevron-right'"></i>
+                      {{ sub.name }}
+                      <span class="ml-2 text-xs font-medium text-gray-500">({{ sub.count }} item)</span>
+                      <span class="ml-3 text-xs font-semibold" :class="getValueClass(sub.total_value_diff)">
+                        Selisih: {{ formatCurrencyWithSign(sub.total_value_diff) }}
+                      </span>
+                    </td>
+                  </tr>
+
+                  <template v-if="isSubOpen(group.name, sub.name)">
+                    <tr
+                      v-for="item in sub.items"
+                      :key="item.id"
+                      class="hover:bg-gray-50 border-t border-gray-100 align-top"
+                    >
+                      <td class="px-3 py-3 pl-14">
+                        <div class="font-medium text-gray-900">{{ item.item_name }}</div>
+                        <div class="text-xs text-gray-400">{{ item.item_code }}</div>
+                      </td>
+                      <td class="px-3 py-3 text-right whitespace-nowrap">
+                        <div>S: {{ formatNumber(item.qty_physical_small) }} <span class="text-xs text-gray-400">{{ item.small_unit_name }}</span></div>
+                        <div>M: {{ formatNumber(item.qty_physical_medium) }} <span class="text-xs text-gray-400">{{ item.medium_unit_name }}</span></div>
+                        <div>L: {{ formatNumber(item.qty_physical_large) }} <span class="text-xs text-gray-400">{{ item.large_unit_name }}</span></div>
+                      </td>
+                      <td class="px-3 py-3 text-right whitespace-nowrap">
+                        <div>S: {{ formatNumber(item.qty_system_small) }} <span class="text-xs text-gray-400">{{ item.small_unit_name }}</span></div>
+                        <div>M: {{ formatNumber(item.qty_system_medium) }} <span class="text-xs text-gray-400">{{ item.medium_unit_name }}</span></div>
+                        <div>L: {{ formatNumber(item.qty_system_large) }} <span class="text-xs text-gray-400">{{ item.large_unit_name }}</span></div>
+                      </td>
+                      <td class="px-3 py-3 text-right whitespace-nowrap font-semibold">
+                        <div :class="getValueClass(item.qty_diff_small)">S: {{ formatNumberWithSign(item.qty_diff_small) }}</div>
+                        <div :class="getValueClass(item.qty_diff_medium)">M: {{ formatNumberWithSign(item.qty_diff_medium) }}</div>
+                        <div :class="getValueClass(item.qty_diff_large)">L: {{ formatNumberWithSign(item.qty_diff_large) }}</div>
+                      </td>
+                      <td class="px-3 py-3 text-right whitespace-nowrap">
+                        <div class="font-medium">{{ formatCurrency(item.mac_before) }}</div>
+                        <div class="text-xs text-gray-400">/ {{ item.small_unit_name || 'unit' }}</div>
+                      </td>
+                      <td class="px-3 py-3 text-right whitespace-nowrap">{{ formatCurrency(item.value_physical) }}</td>
+                      <td class="px-3 py-3 text-right whitespace-nowrap">{{ formatCurrency(item.value_system) }}</td>
+                      <td class="px-3 py-3 text-right whitespace-nowrap font-semibold" :class="getValueClass(item.value_diff)">
+                        {{ formatCurrencyWithSign(item.value_diff) }}
+                      </td>
+                      <td class="px-3 py-3 text-gray-700 max-w-xs whitespace-pre-line">{{ item.reason || '-' }}</td>
+                    </tr>
+                  </template>
+                </template>
+              </template>
+            </template>
           </tbody>
-          <tfoot v-if="items.length" class="bg-gray-50 font-semibold">
+          <tfoot v-if="groups.length" class="bg-gray-50 font-semibold">
             <tr>
               <td class="px-3 py-3" colspan="5">Total (filter aktif)</td>
               <td class="px-3 py-3 text-right">{{ formatCurrency(stockOpname.total_value_physical) }}</td>
@@ -208,26 +261,74 @@ const props = defineProps({
 
 const loading = ref(false);
 const exporting = ref(null);
+const openCategories = ref({});
+const openSubs = ref({});
 const filters = ref({
   search: props.filters?.search || '',
   category: props.filters?.category || '',
+  sub_category: props.filters?.sub_category || '',
   only_diff: !!props.filters?.only_diff,
 });
 
+const groups = computed(() => (Array.isArray(props.stockOpname?.groups) ? props.stockOpname.groups : []));
 const items = computed(() => (Array.isArray(props.stockOpname?.items) ? props.stockOpname.items : []));
+
+const filteredSubCategoryOptions = computed(() => {
+  const all = Array.isArray(props.stockOpname?.sub_categories) ? props.stockOpname.sub_categories : [];
+  if (!filters.value.category) return all;
+  return all.filter((s) => s.category_name === filters.value.category);
+});
 
 watch(() => props.filters, (v) => {
   filters.value = {
     search: v?.search || '',
     category: v?.category || '',
+    sub_category: v?.sub_category || '',
     only_diff: !!v?.only_diff,
   };
 });
+
+watch(groups, () => {
+  // Default: category & sub category terbuka
+  expandAll();
+}, { immediate: true });
+
+function subKey(cat, sub) {
+  return `${cat}|${sub}`;
+}
+function isCategoryOpen(name) {
+  return !!openCategories.value[name];
+}
+function isSubOpen(cat, sub) {
+  return openSubs.value[subKey(cat, sub)] !== false;
+}
+function toggleCategory(name) {
+  openCategories.value = { ...openCategories.value, [name]: !openCategories.value[name] };
+}
+function toggleSub(cat, sub) {
+  const key = subKey(cat, sub);
+  openSubs.value = { ...openSubs.value, [key]: !isSubOpen(cat, sub) };
+}
+function expandAll() {
+  const cats = {};
+  const subs = {};
+  groups.value.forEach((g) => {
+    cats[g.name] = true;
+    (g.sub_categories || []).forEach((s) => { subs[subKey(g.name, s.name)] = true; });
+  });
+  openCategories.value = cats;
+  openSubs.value = subs;
+}
+function collapseAll() {
+  openCategories.value = {};
+  openSubs.value = {};
+}
 
 function queryParams() {
   return {
     search: filters.value.search || undefined,
     category: filters.value.category || undefined,
+    sub_category: filters.value.sub_category || undefined,
     only_diff: filters.value.only_diff ? 1 : 0,
   };
 }

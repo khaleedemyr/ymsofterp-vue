@@ -35,6 +35,7 @@ class OutletStockOpnameReportExport implements FromArray, WithHeadings, WithStyl
             'Item Code',
             'Nama Item',
             'Category',
+            'Sub Category',
             'Qty Fisik (S)',
             'Qty Fisik (M)',
             'Qty Fisik (L)',
@@ -60,7 +61,7 @@ class OutletStockOpnameReportExport implements FromArray, WithHeadings, WithStyl
     public function styles(Worksheet $sheet)
     {
         $lastRow = max(1, count($this->rows) + 1);
-        $sheet->getStyle('A1:W1')->applyFromArray([
+        $sheet->getStyle('A1:X1')->applyFromArray([
             'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '2563EB']],
             'alignment' => [
@@ -70,7 +71,7 @@ class OutletStockOpnameReportExport implements FromArray, WithHeadings, WithStyl
         ]);
 
         if ($lastRow > 1) {
-            $sheet->getStyle("J2:V{$lastRow}")
+            $sheet->getStyle("K2:W{$lastRow}")
                 ->getNumberFormat()
                 ->setFormatCode(NumberFormat::FORMAT_NUMBER_COMMA_SEPARATED1);
         }

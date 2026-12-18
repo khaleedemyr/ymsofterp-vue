@@ -95,6 +95,7 @@ class OutletStockOpnameReportController extends Controller
             'search' => trim((string) $request->input('search', '')),
             'only_diff' => $request->boolean('only_diff'),
             'category' => trim((string) $request->input('category', '')),
+            'sub_category' => trim((string) $request->input('sub_category', '')),
         ];
 
         $formatted = $this->formatDetailData($opname, $detailFilters);
@@ -117,37 +118,39 @@ class OutletStockOpnameReportController extends Controller
             'search' => trim((string) $request->input('search', '')),
             'only_diff' => $request->boolean('only_diff'),
             'category' => trim((string) $request->input('category', '')),
+            'sub_category' => trim((string) $request->input('sub_category', '')),
         ];
         $formatted = $this->formatDetailData($opname, $detailFilters);
 
         $rows = [];
         $no = 1;
         foreach ($formatted['items'] as $item) {
-                $rows[] = [
-                    $no++,
-                    $formatted['opname_number'],
-                    $formatted['opname_date'],
-                    $formatted['outlet'],
-                    $formatted['warehouse_outlet'],
-                    $formatted['status'],
-                    $item['item_code'],
-                    $item['item_name'],
-                    $item['category_name'],
-                    $item['qty_physical_small'],
-                    $item['qty_physical_medium'],
-                    $item['qty_physical_large'],
-                    $item['qty_system_small'],
-                    $item['qty_system_medium'],
-                    $item['qty_system_large'],
-                    $item['qty_diff_small'],
-                    $item['qty_diff_medium'],
-                    $item['qty_diff_large'],
-                    $item['mac_before'],
-                    $item['value_physical'],
-                    $item['value_system'],
-                    $item['value_diff'],
-                    $item['reason'] ?: '-',
-                ];
+            $rows[] = [
+                $no++,
+                $formatted['opname_number'],
+                $formatted['opname_date'],
+                $formatted['outlet'],
+                $formatted['warehouse_outlet'],
+                $formatted['status'],
+                $item['item_code'],
+                $item['item_name'],
+                $item['category_name'],
+                $item['sub_category_name'],
+                $item['qty_physical_small'],
+                $item['qty_physical_medium'],
+                $item['qty_physical_large'],
+                $item['qty_system_small'],
+                $item['qty_system_medium'],
+                $item['qty_system_large'],
+                $item['qty_diff_small'],
+                $item['qty_diff_medium'],
+                $item['qty_diff_large'],
+                $item['mac_before'],
+                $item['value_physical'],
+                $item['value_system'],
+                $item['value_diff'],
+                $item['reason'] ?: '-',
+            ];
         }
 
         if (empty($rows)) {
@@ -171,6 +174,7 @@ class OutletStockOpnameReportController extends Controller
             'search' => trim((string) $request->input('search', '')),
             'only_diff' => $request->boolean('only_diff'),
             'category' => trim((string) $request->input('category', '')),
+            'sub_category' => trim((string) $request->input('sub_category', '')),
         ];
         $formatted = $this->formatDetailData($opname, $detailFilters);
 
@@ -197,6 +201,7 @@ class OutletStockOpnameReportController extends Controller
             'creator',
             'items.inventoryItem.item',
             'items.inventoryItem.item.category',
+            'items.inventoryItem.item.subCategory',
             'items.inventoryItem.item.smallUnit',
             'items.inventoryItem.item.mediumUnit',
             'items.inventoryItem.item.largeUnit',
@@ -331,11 +336,13 @@ class OutletStockOpnameReportController extends Controller
         $search = $detailFilters['search'] ?? '';
         $onlyDiff = !empty($detailFilters['only_diff']);
         $category = $detailFilters['category'] ?? '';
+        $subCategory = $detailFilters['sub_category'] ?? '';
 
         $items = $stockOpname->items->map(function ($item) {
             $inventoryItem = $item->inventoryItem ?? null;
             $itemData = $inventoryItem->item ?? null;
             $cat = $itemData->category ?? null;
+            $subCat = $itemData->subCategory ?? null;
             $mac = (float) ($item->mac_before ?? 0);
             $qtySystem = (float) $item->qty_system_small;
             $qtyPhysical = (float) $item->qty_physical_small;
@@ -348,7 +355,8 @@ class OutletStockOpnameReportController extends Controller
                 'id' => $item->id,
                 'item_code' => $itemData->sku ?? '-',
                 'item_name' => $itemData->name ?? '-',
-                'category_name' => $cat->name ?? '-',
+                'category_name' => $cat->name ?? 'Tanpa Category',
+                'sub_category_name' => $subCat->name ?? 'Tanpa Sub Category',
                 'qty_system_small' => $qtySystem,
                 'qty_system_medium' => (float) $item->qty_system_medium,
                 'qty_system_large' => (float) $item->qty_system_large,
@@ -371,18 +379,30 @@ class OutletStockOpnameReportController extends Controller
             ];
         });
 
+        // Options filter diambil dari seluruh item opname (sebelum filter aktif)
+        $categories = $items->pluck('category_name')->unique()->sort()->values();
+        $subCategories = $items->map(fn ($i) => [
+            'name' => $i['sub_category_name'],
+            'category_name' => $i['category_name'],
+        ])->unique(fn ($i) => $i['category_name'] . '|' . $i['name'])->sortBy('name')->values();
+
         if ($search !== '') {
             $needle = mb_strtolower($search);
             $items = $items->filter(function ($item) use ($needle) {
                 return str_contains(mb_strtolower($item['item_name']), $needle)
                     || str_contains(mb_strtolower($item['item_code']), $needle)
                     || str_contains(mb_strtolower((string) ($item['reason'] ?? '')), $needle)
-                    || str_contains(mb_strtolower($item['category_name']), $needle);
+                    || str_contains(mb_strtolower($item['category_name']), $needle)
+                    || str_contains(mb_strtolower($item['sub_category_name']), $needle);
             })->values();
         }
 
         if ($category !== '') {
             $items = $items->filter(fn ($item) => $item['category_name'] === $category)->values();
+        }
+
+        if ($subCategory !== '') {
+            $items = $items->filter(fn ($item) => $item['sub_category_name'] === $subCategory)->values();
         }
 
         if ($onlyDiff) {
@@ -402,14 +422,36 @@ class OutletStockOpnameReportController extends Controller
             ];
         })->sortBy('level')->values();
 
-        $categories = $stockOpname->items
-            ->map(function ($item) {
-                return optional(optional(optional($item->inventoryItem)->item)->category)->name;
-            })
-            ->filter()
-            ->unique()
-            ->sort()
-            ->values();
+        $groups = [];
+        foreach ($items->sortBy(['category_name', 'sub_category_name', 'item_name']) as $item) {
+            $catName = $item['category_name'];
+            $subName = $item['sub_category_name'];
+            if (!isset($groups[$catName])) {
+                $groups[$catName] = [
+                    'name' => $catName,
+                    'count' => 0,
+                    'total_value_diff' => 0,
+                    'sub_categories' => [],
+                ];
+            }
+            if (!isset($groups[$catName]['sub_categories'][$subName])) {
+                $groups[$catName]['sub_categories'][$subName] = [
+                    'name' => $subName,
+                    'count' => 0,
+                    'total_value_diff' => 0,
+                    'items' => [],
+                ];
+            }
+            $groups[$catName]['count']++;
+            $groups[$catName]['total_value_diff'] += $item['value_diff'];
+            $groups[$catName]['sub_categories'][$subName]['count']++;
+            $groups[$catName]['sub_categories'][$subName]['total_value_diff'] += $item['value_diff'];
+            $groups[$catName]['sub_categories'][$subName]['items'][] = $item;
+        }
+        $groups = array_values(array_map(function ($g) {
+            $g['sub_categories'] = array_values($g['sub_categories']);
+            return $g;
+        }, $groups));
 
         return [
             'id' => $stockOpname->id,
@@ -422,6 +464,7 @@ class OutletStockOpnameReportController extends Controller
             'created_by' => $stockOpname->creator->nama_lengkap ?? '-',
             'created_at' => $stockOpname->created_at ? Carbon::parse($stockOpname->created_at)->format('Y-m-d H:i:s') : null,
             'items' => $items->values(),
+            'groups' => $groups,
             'items_count' => $items->count(),
             'diff_items_count' => $items->filter(function ($item) {
                 return abs($item['qty_diff_small']) > 0.0001
@@ -429,6 +472,7 @@ class OutletStockOpnameReportController extends Controller
                     || abs($item['qty_diff_large']) > 0.0001;
             })->count(),
             'categories' => $categories,
+            'sub_categories' => $subCategories,
             'approvers' => $approvers,
             'total_value_system' => $items->sum('value_system'),
             'total_value_physical' => $items->sum('value_physical'),
