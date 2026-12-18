@@ -430,6 +430,8 @@ class OutletStockOpnameReportController extends Controller
                 $groups[$catName] = [
                     'name' => $catName,
                     'count' => 0,
+                    'total_value_physical' => 0,
+                    'total_value_system' => 0,
                     'total_value_diff' => 0,
                     'sub_categories' => [],
                 ];
@@ -438,13 +440,19 @@ class OutletStockOpnameReportController extends Controller
                 $groups[$catName]['sub_categories'][$subName] = [
                     'name' => $subName,
                     'count' => 0,
+                    'total_value_physical' => 0,
+                    'total_value_system' => 0,
                     'total_value_diff' => 0,
                     'items' => [],
                 ];
             }
             $groups[$catName]['count']++;
+            $groups[$catName]['total_value_physical'] += $item['value_physical'];
+            $groups[$catName]['total_value_system'] += $item['value_system'];
             $groups[$catName]['total_value_diff'] += $item['value_diff'];
             $groups[$catName]['sub_categories'][$subName]['count']++;
+            $groups[$catName]['sub_categories'][$subName]['total_value_physical'] += $item['value_physical'];
+            $groups[$catName]['sub_categories'][$subName]['total_value_system'] += $item['value_system'];
             $groups[$catName]['sub_categories'][$subName]['total_value_diff'] += $item['value_diff'];
             $groups[$catName]['sub_categories'][$subName]['items'][] = $item;
         }

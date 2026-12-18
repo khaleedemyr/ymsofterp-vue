@@ -172,6 +172,12 @@
                   <i class="fa-solid mr-2" :class="isCategoryOpen(group.name) ? 'fa-chevron-down' : 'fa-chevron-right'"></i>
                   {{ group.name }}
                   <span class="ml-2 text-xs font-semibold text-blue-700">({{ group.count }} item)</span>
+                  <span class="ml-3 text-xs font-semibold text-blue-800">
+                    Fisik: {{ formatCurrency(group.total_value_physical) }}
+                  </span>
+                  <span class="ml-3 text-xs font-semibold text-blue-800">
+                    System: {{ formatCurrency(group.total_value_system) }}
+                  </span>
                   <span class="ml-3 text-xs font-semibold" :class="getValueClass(group.total_value_diff)">
                     Selisih: {{ formatCurrencyWithSign(group.total_value_diff) }}
                   </span>
@@ -185,6 +191,12 @@
                       <i class="fa-solid mr-2" :class="isSubOpen(group.name, sub.name) ? 'fa-chevron-down' : 'fa-chevron-right'"></i>
                       {{ sub.name }}
                       <span class="ml-2 text-xs font-medium text-gray-500">({{ sub.count }} item)</span>
+                      <span class="ml-3 text-xs font-semibold text-gray-700">
+                        Fisik: {{ formatCurrency(sub.total_value_physical) }}
+                      </span>
+                      <span class="ml-3 text-xs font-semibold text-gray-700">
+                        System: {{ formatCurrency(sub.total_value_system) }}
+                      </span>
                       <span class="ml-3 text-xs font-semibold" :class="getValueClass(sub.total_value_diff)">
                         Selisih: {{ formatCurrencyWithSign(sub.total_value_diff) }}
                       </span>

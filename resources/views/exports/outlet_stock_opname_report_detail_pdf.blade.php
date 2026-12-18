@@ -101,6 +101,8 @@
                     <td colspan="10">
                         {{ $group['name'] }}
                         ({{ $group['count'] }} item)
+                        · Fisik: Rp {{ number_format($group['total_value_physical'] ?? 0, 2, ',', '.') }}
+                        · System: Rp {{ number_format($group['total_value_system'] ?? 0, 2, ',', '.') }}
                         · Selisih: Rp {{ number_format($group['total_value_diff'] ?? 0, 2, ',', '.') }}
                     </td>
                 </tr>
@@ -109,6 +111,8 @@
                         <td colspan="10">
                             {{ $sub['name'] }}
                             ({{ $sub['count'] }} item)
+                            · Fisik: Rp {{ number_format($sub['total_value_physical'] ?? 0, 2, ',', '.') }}
+                            · System: Rp {{ number_format($sub['total_value_system'] ?? 0, 2, ',', '.') }}
                             · Selisih: Rp {{ number_format($sub['total_value_diff'] ?? 0, 2, ',', '.') }}
                         </td>
                     </tr>

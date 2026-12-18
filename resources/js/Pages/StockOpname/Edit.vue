@@ -295,9 +295,8 @@
                         <div class="flex items-center gap-2">
                           <input
                             v-model.number="item.qty_physical_small"
-                            type="number"
-                            step="any"
-                            min="0"
+                            type="text"
+                            inputmode="decimal"
                             :readonly="item.show_qty_parts"
                             @input="onQtyPhysicalChange(item, 'small')"
                             class="w-full px-3 py-2 border border-gray-300 rounded-md text-right text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
@@ -310,9 +309,8 @@
                         <div class="flex items-center gap-2">
                           <input
                             v-model.number="item.qty_physical_medium"
-                            type="number"
-                            step="any"
-                            min="0"
+                            type="text"
+                            inputmode="decimal"
                             :readonly="item.show_qty_parts"
                             @input="onQtyPhysicalChange(item, 'medium')"
                             class="w-full px-3 py-2 border border-gray-300 rounded-md text-right text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
@@ -325,9 +323,8 @@
                         <div class="flex items-center gap-2">
                           <input
                             v-model.number="item.qty_physical_large"
-                            type="number"
-                            step="any"
-                            min="0"
+                            type="text"
+                            inputmode="decimal"
                             :readonly="item.show_qty_parts"
                             @input="onQtyPhysicalChange(item, 'large')"
                             class="w-full px-3 py-2 border border-gray-300 rounded-md text-right text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
@@ -404,9 +401,8 @@
                               <span class="text-[11px] text-gray-500 w-5 text-right">{{ partIndex + 1 }}.</span>
                               <input
                                 v-model.number="part.qty"
-                                type="number"
-                                step="any"
-                                min="0"
+                                type="text"
+                                inputmode="decimal"
                                 placeholder="Qty"
                                 @input="applyQtyPartsSum(item)"
                                 class="w-24 px-2 py-1.5 border border-indigo-200 rounded-md text-right text-sm focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400"
