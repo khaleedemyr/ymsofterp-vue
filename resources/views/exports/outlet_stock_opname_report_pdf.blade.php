@@ -166,14 +166,15 @@
             <thead>
                 <tr>
                     <th style="width: 3%;">No</th>
-                    <th style="width: 16%;">Nama Item</th>
-                    <th style="width: 8%;" class="right">Qty Fisik</th>
-                    <th style="width: 8%;" class="right">Qty System</th>
-                    <th style="width: 8%;" class="right">Selisih</th>
-                    <th style="width: 10%;" class="right">Nilai Fisik</th>
-                    <th style="width: 10%;" class="right">Nilai System</th>
-                    <th style="width: 10%;" class="right">Nilai Selisih</th>
-                    <th style="width: 19%;">Reason</th>
+                    <th style="width: 15%;">Nama Item</th>
+                    <th style="width: 7%;" class="right">Qty Fisik</th>
+                    <th style="width: 7%;" class="right">Qty System</th>
+                    <th style="width: 7%;" class="right">Selisih</th>
+                    <th style="width: 8%;" class="right">Harga</th>
+                    <th style="width: 9%;" class="right">Nilai Fisik</th>
+                    <th style="width: 9%;" class="right">Nilai System</th>
+                    <th style="width: 9%;" class="right">Nilai Selisih</th>
+                    <th style="width: 16%;">Reason</th>
                 </tr>
             </thead>
             <tbody>
@@ -188,6 +189,7 @@
                         <td class="right">{{ number_format($item['qty_physical_small'], 2, ',', '.') }} {{ $item['small_unit_name'] }}</td>
                         <td class="right">{{ number_format($item['qty_system_small'], 2, ',', '.') }} {{ $item['small_unit_name'] }}</td>
                         <td class="right {{ $diffClass }}">{{ number_format($item['qty_diff_small'], 2, ',', '.') }}</td>
+                        <td class="right">{{ number_format($item['mac_before'], 2, ',', '.') }}</td>
                         <td class="right">{{ number_format($item['value_physical'], 2, ',', '.') }}</td>
                         <td class="right">{{ number_format($item['value_system'], 2, ',', '.') }}</td>
                         <td class="right {{ $valClass }}">{{ number_format($item['value_diff'], 2, ',', '.') }}</td>

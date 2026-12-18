@@ -27,10 +27,22 @@ class OutletStockOpnameReportController extends Controller
         $totals = $this->emptyTotals();
 
         if ($loadData) {
-            $query = $this->buildQuery($filters);
+            $query = $this->buildListQuery($filters);
             $totalItems = $query->count();
 
             $stockOpnames = (clone $query)
+                ->with(['outlet', 'warehouseOutlet', 'creator'])
+                ->withCount([
+                    'items',
+                    'items as diff_items_count' => function ($q) {
+                        $q->where(function ($inner) {
+                            $inner->where('qty_diff_small', '!=', 0)
+                                ->orWhere('qty_diff_medium', '!=', 0)
+                                ->orWhere('qty_diff_large', '!=', 0);
+                        });
+                    },
+                ])
+                ->withSum('items as total_value_diff', 'value_adjustment')
                 ->orderBy('opname_date', 'desc')
                 ->orderBy('id', 'desc')
                 ->skip(($filters['page'] - 1) * $filters['per_page'])
@@ -40,7 +52,7 @@ class OutletStockOpnameReportController extends Controller
             $totals = $this->calculateTotals($filters);
         }
 
-        $reportData = $this->formatReportData($stockOpnames);
+        $reportData = $this->formatListData($stockOpnames);
         $totalPages = $totalItems > 0 ? (int) ceil($totalItems / $filters['per_page']) : 0;
 
         return Inertia::render('OutletStockOpnameReport/Index', [
@@ -71,85 +83,131 @@ class OutletStockOpnameReportController extends Controller
         ]);
     }
 
-    public function exportExcel(Request $request)
+    public function show(Request $request, $id)
     {
         $user = auth()->user();
-        $filters = $this->resolveFilters($request, $user);
-        $stockOpnames = $this->formatReportData($this->fetchAllForExport($filters));
-
-        if ($stockOpnames->isEmpty()) {
-            return back()->with('error', 'Tidak ada data untuk diekspor. Silakan Load Data terlebih dahulu.');
+        $opname = $this->findAccessibleOpname($id, $user);
+        if (!$opname) {
+            abort(404);
         }
+
+        $detailFilters = [
+            'search' => trim((string) $request->input('search', '')),
+            'only_diff' => $request->boolean('only_diff'),
+            'category' => trim((string) $request->input('category', '')),
+        ];
+
+        $formatted = $this->formatDetailData($opname, $detailFilters);
+
+        return Inertia::render('OutletStockOpnameReport/Show', [
+            'stockOpname' => $formatted,
+            'filters' => $detailFilters,
+        ]);
+    }
+
+    public function exportExcel(Request $request, $id)
+    {
+        $user = auth()->user();
+        $opname = $this->findAccessibleOpname($id, $user);
+        if (!$opname) {
+            abort(404);
+        }
+
+        $detailFilters = [
+            'search' => trim((string) $request->input('search', '')),
+            'only_diff' => $request->boolean('only_diff'),
+            'category' => trim((string) $request->input('category', '')),
+        ];
+        $formatted = $this->formatDetailData($opname, $detailFilters);
 
         $rows = [];
         $no = 1;
-        foreach ($stockOpnames as $opname) {
-            foreach ($opname['items'] as $item) {
+        foreach ($formatted['items'] as $item) {
                 $rows[] = [
                     $no++,
-                    $opname['opname_number'],
-                    $opname['opname_date'],
-                    $opname['outlet'],
-                    $opname['warehouse_outlet'],
-                    $opname['status'],
+                    $formatted['opname_number'],
+                    $formatted['opname_date'],
+                    $formatted['outlet'],
+                    $formatted['warehouse_outlet'],
+                    $formatted['status'],
                     $item['item_code'],
                     $item['item_name'],
                     $item['category_name'],
                     $item['qty_physical_small'],
+                    $item['qty_physical_medium'],
+                    $item['qty_physical_large'],
                     $item['qty_system_small'],
+                    $item['qty_system_medium'],
+                    $item['qty_system_large'],
                     $item['qty_diff_small'],
+                    $item['qty_diff_medium'],
+                    $item['qty_diff_large'],
+                    $item['mac_before'],
                     $item['value_physical'],
                     $item['value_system'],
                     $item['value_diff'],
-                    $item['mac_before'],
                     $item['reason'] ?: '-',
                 ];
-            }
         }
 
-        $filename = 'outlet-stock-opname-report-' . now()->format('YmdHis') . '.xlsx';
+        if (empty($rows)) {
+            return back()->with('error', 'Tidak ada item untuk diekspor.');
+        }
+
+        $filename = 'outlet-stock-opname-' . $formatted['opname_number'] . '-' . now()->format('YmdHis') . '.xlsx';
 
         return Excel::download(new OutletStockOpnameReportExport($rows), $filename);
     }
 
-    public function exportPdf(Request $request)
+    public function exportPdf(Request $request, $id)
     {
         $user = auth()->user();
-        $filters = $this->resolveFilters($request, $user);
-        $stockOpnames = $this->formatReportData($this->fetchAllForExport($filters));
-
-        if ($stockOpnames->isEmpty()) {
-            return back()->with('error', 'Tidak ada data untuk diekspor. Silakan Load Data terlebih dahulu.');
+        $opname = $this->findAccessibleOpname($id, $user);
+        if (!$opname) {
+            abort(404);
         }
 
-        $outletName = null;
-        if ($filters['outlet_id']) {
-            $outletName = DB::table('tbl_data_outlet')->where('id_outlet', $filters['outlet_id'])->value('nama_outlet');
+        $detailFilters = [
+            'search' => trim((string) $request->input('search', '')),
+            'only_diff' => $request->boolean('only_diff'),
+            'category' => trim((string) $request->input('category', '')),
+        ];
+        $formatted = $this->formatDetailData($opname, $detailFilters);
+
+        if (empty($formatted['items'])) {
+            return back()->with('error', 'Tidak ada item untuk diekspor.');
         }
 
-        $warehouseName = null;
-        if ($filters['warehouse_outlet_id']) {
-            $warehouseName = DB::table('warehouse_outlets')->where('id', $filters['warehouse_outlet_id'])->value('name');
-        }
-
-        $pdf = Pdf::loadView('exports.outlet_stock_opname_report_pdf', [
-            'stockOpnames' => $stockOpnames,
-            'totals' => $this->calculateTotals($filters),
-            'filters' => [
-                'outlet_name' => $outletName,
-                'warehouse_name' => $warehouseName,
-                'status' => $filters['status'],
-                'date_from' => $filters['date_from'],
-                'date_to' => $filters['date_to'],
-                'search' => $filters['search'],
-                'only_diff' => $filters['only_diff'],
-            ],
+        $pdf = Pdf::loadView('exports.outlet_stock_opname_report_detail_pdf', [
+            'stockOpname' => $formatted,
+            'filters' => $detailFilters,
             'generatedAt' => now()->format('d/m/Y H:i'),
         ])->setPaper('a4', 'landscape');
 
-        $filename = 'outlet-stock-opname-report-' . now()->format('YmdHis') . '.pdf';
+        $filename = 'outlet-stock-opname-' . $formatted['opname_number'] . '-' . now()->format('YmdHis') . '.pdf';
 
         return $pdf->download($filename);
+    }
+
+    private function findAccessibleOpname($id, $user): ?StockOpname
+    {
+        $query = StockOpname::with([
+            'outlet',
+            'warehouseOutlet',
+            'creator',
+            'items.inventoryItem.item',
+            'items.inventoryItem.item.category',
+            'items.inventoryItem.item.smallUnit',
+            'items.inventoryItem.item.mediumUnit',
+            'items.inventoryItem.item.largeUnit',
+            'approvalFlows.approver',
+        ])->where('id', $id);
+
+        if ($user->id_outlet != 1) {
+            $query->where('outlet_id', $user->id_outlet);
+        }
+
+        return $query->first();
     }
 
     private function resolveFilters(Request $request, $user): array
@@ -159,7 +217,6 @@ class OutletStockOpnameReportController extends Controller
             $outletId = $user->id_outlet;
         }
 
-        // Backward compatible: single `date` → date_from/date_to
         $dateFrom = $request->input('date_from', $request->input('date'));
         $dateTo = $request->input('date_to', $request->input('date'));
 
@@ -204,19 +261,9 @@ class OutletStockOpnameReportController extends Controller
             ->get();
     }
 
-    private function buildQuery(array $filters)
+    private function buildListQuery(array $filters)
     {
-        $query = StockOpname::with([
-            'outlet',
-            'warehouseOutlet',
-            'creator',
-            'items.inventoryItem.item',
-            'items.inventoryItem.item.category',
-            'items.inventoryItem.item.smallUnit',
-            'items.inventoryItem.item.mediumUnit',
-            'items.inventoryItem.item.largeUnit',
-            'approvalFlows.approver',
-        ]);
+        $query = StockOpname::query();
 
         if ($filters['outlet_id']) {
             $query->where('outlet_id', $filters['outlet_id']);
@@ -252,76 +299,16 @@ class OutletStockOpnameReportController extends Controller
             $search = $filters['search'];
             $query->where(function ($q) use ($search) {
                 $q->where('opname_number', 'like', "%{$search}%")
-                    ->orWhere('notes', 'like', "%{$search}%")
-                    ->orWhereHas('items.inventoryItem.item', function ($itemQuery) use ($search) {
-                        $itemQuery->where('name', 'like', "%{$search}%")
-                            ->orWhere('sku', 'like', "%{$search}%");
-                    });
+                    ->orWhere('notes', 'like', "%{$search}%");
             });
         }
 
         return $query;
     }
 
-    private function fetchAllForExport(array $filters)
-    {
-        return $this->buildQuery($filters)
-            ->orderBy('opname_date', 'desc')
-            ->orderBy('id', 'desc')
-            ->get();
-    }
-
-    private function formatReportData($stockOpnames)
+    private function formatListData($stockOpnames)
     {
         return $stockOpnames->map(function ($stockOpname) {
-            $items = $stockOpname->items->map(function ($item) {
-                $inventoryItem = $item->inventoryItem ?? null;
-                $itemData = $inventoryItem->item ?? null;
-                $category = $itemData->category ?? null;
-                $mac = (float) ($item->mac_before ?? 0);
-                $qtySystem = (float) $item->qty_system_small;
-                $qtyPhysical = (float) $item->qty_physical_small;
-                $qtyDiff = (float) $item->qty_diff_small;
-                $valueSystem = round($qtySystem * $mac, 2);
-                $valuePhysical = round($qtyPhysical * $mac, 2);
-                $valueDiff = (float) ($item->value_adjustment ?? round($qtyDiff * $mac, 2));
-
-                return [
-                    'id' => $item->id,
-                    'item_code' => $itemData->sku ?? '-',
-                    'item_name' => $itemData->name ?? '-',
-                    'category_name' => $category->name ?? '-',
-                    'qty_system_small' => $qtySystem,
-                    'qty_system_medium' => (float) $item->qty_system_medium,
-                    'qty_system_large' => (float) $item->qty_system_large,
-                    'qty_physical_small' => $qtyPhysical,
-                    'qty_physical_medium' => (float) $item->qty_physical_medium,
-                    'qty_physical_large' => (float) $item->qty_physical_large,
-                    'qty_diff_small' => $qtyDiff,
-                    'qty_diff_medium' => (float) $item->qty_diff_medium,
-                    'qty_diff_large' => (float) $item->qty_diff_large,
-                    'reason' => $item->reason,
-                    'mac_before' => $mac,
-                    'mac_after' => (float) $item->mac_after,
-                    'value_system' => $valueSystem,
-                    'value_physical' => $valuePhysical,
-                    'value_diff' => $valueDiff,
-                    'value_adjustment' => $valueDiff,
-                    'small_unit_name' => $itemData && $itemData->smallUnit ? $itemData->smallUnit->name : '-',
-                    'medium_unit_name' => $itemData && $itemData->mediumUnit ? $itemData->mediumUnit->name : '-',
-                    'large_unit_name' => $itemData && $itemData->largeUnit ? $itemData->largeUnit->name : '-',
-                ];
-            });
-
-            $approvers = $stockOpname->approvalFlows->map(function ($flow) {
-                return [
-                    'level' => $flow->approval_level,
-                    'name' => $flow->approver->nama_lengkap ?? '-',
-                    'status' => $flow->status,
-                    'approved_at' => $flow->approved_at ? Carbon::parse($flow->approved_at)->format('Y-m-d H:i:s') : null,
-                ];
-            })->sortBy('level')->values();
-
             return [
                 'id' => $stockOpname->id,
                 'opname_number' => $stockOpname->opname_number,
@@ -332,20 +319,122 @@ class OutletStockOpnameReportController extends Controller
                 'notes' => $stockOpname->notes,
                 'created_by' => $stockOpname->creator->nama_lengkap ?? '-',
                 'created_at' => $stockOpname->created_at ? Carbon::parse($stockOpname->created_at)->format('Y-m-d H:i:s') : null,
-                'items' => $items,
-                'items_count' => $items->count(),
-                'diff_items_count' => $items->filter(function ($item) {
-                    return abs($item['qty_diff_small']) > 0.0001
-                        || abs($item['qty_diff_medium']) > 0.0001
-                        || abs($item['qty_diff_large']) > 0.0001;
-                })->count(),
-                'approvers' => $approvers,
-                'total_value_system' => $items->sum('value_system'),
-                'total_value_physical' => $items->sum('value_physical'),
-                'total_value_diff' => $items->sum('value_diff'),
-                'total_value_adjustment' => $items->sum('value_diff'),
+                'items_count' => (int) ($stockOpname->items_count ?? 0),
+                'diff_items_count' => (int) ($stockOpname->diff_items_count ?? 0),
+                'total_value_diff' => (float) ($stockOpname->total_value_diff ?? 0),
             ];
         });
+    }
+
+    private function formatDetailData(StockOpname $stockOpname, array $detailFilters = [])
+    {
+        $search = $detailFilters['search'] ?? '';
+        $onlyDiff = !empty($detailFilters['only_diff']);
+        $category = $detailFilters['category'] ?? '';
+
+        $items = $stockOpname->items->map(function ($item) {
+            $inventoryItem = $item->inventoryItem ?? null;
+            $itemData = $inventoryItem->item ?? null;
+            $cat = $itemData->category ?? null;
+            $mac = (float) ($item->mac_before ?? 0);
+            $qtySystem = (float) $item->qty_system_small;
+            $qtyPhysical = (float) $item->qty_physical_small;
+            $qtyDiff = (float) $item->qty_diff_small;
+            $valueSystem = round($qtySystem * $mac, 2);
+            $valuePhysical = round($qtyPhysical * $mac, 2);
+            $valueDiff = (float) ($item->value_adjustment ?? round($qtyDiff * $mac, 2));
+
+            return [
+                'id' => $item->id,
+                'item_code' => $itemData->sku ?? '-',
+                'item_name' => $itemData->name ?? '-',
+                'category_name' => $cat->name ?? '-',
+                'qty_system_small' => $qtySystem,
+                'qty_system_medium' => (float) $item->qty_system_medium,
+                'qty_system_large' => (float) $item->qty_system_large,
+                'qty_physical_small' => $qtyPhysical,
+                'qty_physical_medium' => (float) $item->qty_physical_medium,
+                'qty_physical_large' => (float) $item->qty_physical_large,
+                'qty_diff_small' => $qtyDiff,
+                'qty_diff_medium' => (float) $item->qty_diff_medium,
+                'qty_diff_large' => (float) $item->qty_diff_large,
+                'reason' => $item->reason,
+                'mac_before' => $mac,
+                'mac_after' => (float) $item->mac_after,
+                'value_system' => $valueSystem,
+                'value_physical' => $valuePhysical,
+                'value_diff' => $valueDiff,
+                'value_adjustment' => $valueDiff,
+                'small_unit_name' => $itemData && $itemData->smallUnit ? $itemData->smallUnit->name : '-',
+                'medium_unit_name' => $itemData && $itemData->mediumUnit ? $itemData->mediumUnit->name : '-',
+                'large_unit_name' => $itemData && $itemData->largeUnit ? $itemData->largeUnit->name : '-',
+            ];
+        });
+
+        if ($search !== '') {
+            $needle = mb_strtolower($search);
+            $items = $items->filter(function ($item) use ($needle) {
+                return str_contains(mb_strtolower($item['item_name']), $needle)
+                    || str_contains(mb_strtolower($item['item_code']), $needle)
+                    || str_contains(mb_strtolower((string) ($item['reason'] ?? '')), $needle)
+                    || str_contains(mb_strtolower($item['category_name']), $needle);
+            })->values();
+        }
+
+        if ($category !== '') {
+            $items = $items->filter(fn ($item) => $item['category_name'] === $category)->values();
+        }
+
+        if ($onlyDiff) {
+            $items = $items->filter(function ($item) {
+                return abs($item['qty_diff_small']) > 0.0001
+                    || abs($item['qty_diff_medium']) > 0.0001
+                    || abs($item['qty_diff_large']) > 0.0001;
+            })->values();
+        }
+
+        $approvers = $stockOpname->approvalFlows->map(function ($flow) {
+            return [
+                'level' => $flow->approval_level,
+                'name' => $flow->approver->nama_lengkap ?? '-',
+                'status' => $flow->status,
+                'approved_at' => $flow->approved_at ? Carbon::parse($flow->approved_at)->format('Y-m-d H:i:s') : null,
+            ];
+        })->sortBy('level')->values();
+
+        $categories = $stockOpname->items
+            ->map(function ($item) {
+                return optional(optional(optional($item->inventoryItem)->item)->category)->name;
+            })
+            ->filter()
+            ->unique()
+            ->sort()
+            ->values();
+
+        return [
+            'id' => $stockOpname->id,
+            'opname_number' => $stockOpname->opname_number,
+            'opname_date' => $stockOpname->opname_date ? Carbon::parse($stockOpname->opname_date)->format('Y-m-d') : null,
+            'outlet' => $stockOpname->outlet->nama_outlet ?? '-',
+            'warehouse_outlet' => $stockOpname->warehouseOutlet->name ?? '-',
+            'status' => $stockOpname->status,
+            'notes' => $stockOpname->notes,
+            'created_by' => $stockOpname->creator->nama_lengkap ?? '-',
+            'created_at' => $stockOpname->created_at ? Carbon::parse($stockOpname->created_at)->format('Y-m-d H:i:s') : null,
+            'items' => $items->values(),
+            'items_count' => $items->count(),
+            'diff_items_count' => $items->filter(function ($item) {
+                return abs($item['qty_diff_small']) > 0.0001
+                    || abs($item['qty_diff_medium']) > 0.0001
+                    || abs($item['qty_diff_large']) > 0.0001;
+            })->count(),
+            'categories' => $categories,
+            'approvers' => $approvers,
+            'total_value_system' => $items->sum('value_system'),
+            'total_value_physical' => $items->sum('value_physical'),
+            'total_value_diff' => $items->sum('value_diff'),
+            'total_qty_diff_small' => $items->sum('qty_diff_small'),
+        ];
     }
 
     private function emptyTotals(): array

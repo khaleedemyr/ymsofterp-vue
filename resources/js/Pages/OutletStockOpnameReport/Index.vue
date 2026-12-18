@@ -6,29 +6,8 @@
           <i class="fa-solid fa-clipboard-list text-blue-500"></i>
           Report Stock Opname Outlet
         </h1>
-        <div class="flex items-center gap-2">
-          <button
-            type="button"
-            @click="exportExcel"
-            :disabled="exporting || !safeOpnames.length"
-            class="inline-flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-lg shadow hover:bg-green-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <i class="fa-solid fa-file-excel"></i>
-            {{ exporting === 'excel' ? 'Menyiapkan...' : 'Export Excel' }}
-          </button>
-          <button
-            type="button"
-            @click="exportPdf"
-            :disabled="exporting || !safeOpnames.length"
-            class="inline-flex items-center gap-2 bg-red-600 text-white px-4 py-2 rounded-lg shadow hover:bg-red-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <i class="fa-solid fa-file-pdf"></i>
-            {{ exporting === 'pdf' ? 'Menyiapkan...' : 'Export PDF' }}
-          </button>
-        </div>
       </div>
 
-      <!-- Filters -->
       <div class="bg-white rounded-xl shadow-xl p-6 mb-6">
         <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-4 mb-4">
           <div>
@@ -71,26 +50,15 @@
           </div>
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-2">Dari Tanggal</label>
-            <input
-              type="date"
-              v-model="filters.date_from"
-              class="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
+            <input type="date" v-model="filters.date_from" class="w-full border border-gray-300 rounded-md px-3 py-2" />
           </div>
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-2">Sampai Tanggal</label>
-            <input
-              type="date"
-              v-model="filters.date_to"
-              class="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
+            <input type="date" v-model="filters.date_to" class="w-full border border-gray-300 rounded-md px-3 py-2" />
           </div>
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-2">Per Halaman</label>
-            <select
-              v-model="filters.per_page"
-              class="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
+            <select v-model="filters.per_page" class="w-full border border-gray-300 rounded-md px-3 py-2">
               <option :value="25">25</option>
               <option :value="50">50</option>
               <option :value="100">100</option>
@@ -105,8 +73,8 @@
             <input
               type="text"
               v-model="filters.search"
-              placeholder="No. opname / nama item / notes..."
-              class="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="No. opname / notes..."
+              class="w-full border border-gray-300 rounded-md px-3 py-2"
               @keyup.enter="loadReport"
             />
           </div>
@@ -158,122 +126,55 @@
             </div>
           </div>
           <div class="bg-white rounded-xl shadow p-4 border">
-            <div class="text-xs text-gray-500">Total Selisih Qty (S)</div>
-            <div class="text-lg font-bold" :class="getDiffClass(totals.total_qty_diff_small)">
-              {{ formatNumberWithSign(totals.total_qty_diff_small) }}
-            </div>
+            <div class="text-xs text-gray-500">Jumlah Stock Opname</div>
+            <div class="text-lg font-bold text-gray-800">{{ pagination.total_items }}</div>
           </div>
         </div>
 
-        <div class="flex gap-2 mb-3">
-          <button class="px-3 py-1 rounded-lg border bg-white text-sm font-semibold hover:bg-blue-50" @click="expandAll">
-            <i class="fa fa-angles-down mr-1"></i> Expand All
-          </button>
-          <button class="px-3 py-1 rounded-lg border bg-white text-sm font-semibold hover:bg-blue-50" @click="collapseAll">
-            <i class="fa fa-angles-up mr-1"></i> Collapse All
-          </button>
-        </div>
-
-        <div class="space-y-3">
-          <div
-            v-for="opname in safeOpnames"
-            :key="opname.id"
-            class="bg-white rounded-xl shadow-lg overflow-hidden border border-gray-100"
-          >
-            <div
-              class="px-4 py-3 bg-gray-50 border-b flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-blue-50"
-              @click="toggle(opname.id)"
-            >
-              <div class="min-w-0">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <i class="fa-solid text-blue-600" :class="isOpen(opname.id) ? 'fa-chevron-down' : 'fa-chevron-right'"></i>
-                  <span class="font-bold text-gray-900">{{ opname.opname_number }}</span>
-                  <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold" :class="getStatusClass(opname.status)">
+        <div class="bg-white rounded-xl shadow-lg overflow-x-auto">
+          <table class="min-w-full divide-y divide-gray-200 text-sm">
+            <thead class="bg-gray-50">
+              <tr>
+                <th class="px-4 py-3 text-left text-xs font-bold text-gray-600 uppercase">No. Opname</th>
+                <th class="px-4 py-3 text-left text-xs font-bold text-gray-600 uppercase">Tanggal</th>
+                <th class="px-4 py-3 text-left text-xs font-bold text-gray-600 uppercase">Outlet</th>
+                <th class="px-4 py-3 text-left text-xs font-bold text-gray-600 uppercase">Warehouse</th>
+                <th class="px-4 py-3 text-left text-xs font-bold text-gray-600 uppercase">Status</th>
+                <th class="px-4 py-3 text-right text-xs font-bold text-gray-600 uppercase">Items</th>
+                <th class="px-4 py-3 text-right text-xs font-bold text-gray-600 uppercase">Ada Selisih</th>
+                <th class="px-4 py-3 text-right text-xs font-bold text-gray-600 uppercase">Nilai Selisih</th>
+                <th class="px-4 py-3 text-left text-xs font-bold text-gray-600 uppercase">Created By</th>
+                <th class="px-4 py-3 text-center text-xs font-bold text-gray-600 uppercase">Aksi</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+              <tr v-for="opname in safeOpnames" :key="opname.id" class="hover:bg-gray-50">
+                <td class="px-4 py-3 font-semibold text-gray-900">{{ opname.opname_number }}</td>
+                <td class="px-4 py-3 whitespace-nowrap">{{ formatDate(opname.opname_date) }}</td>
+                <td class="px-4 py-3">{{ opname.outlet }}</td>
+                <td class="px-4 py-3">{{ opname.warehouse_outlet }}</td>
+                <td class="px-4 py-3">
+                  <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold" :class="getStatusClass(opname.status)">
                     {{ opname.status }}
                   </span>
-                </div>
-                <div class="mt-1 text-sm text-gray-600 flex flex-wrap gap-x-4 gap-y-1">
-                  <span>{{ formatDate(opname.opname_date) }}</span>
-                  <span>{{ opname.outlet }} / {{ opname.warehouse_outlet }}</span>
-                  <span>{{ opname.items_count }} item</span>
-                  <span>{{ opname.diff_items_count }} ada selisih</span>
-                  <span>Created by {{ opname.created_by }}</span>
-                </div>
-              </div>
-              <div class="flex items-center gap-3">
-                <div class="text-right">
-                  <div class="text-xs text-gray-500">Nilai Selisih</div>
-                  <div class="font-bold" :class="getValueClass(opname.total_value_diff)">
-                    {{ formatCurrencyWithSign(opname.total_value_diff) }}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  class="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700"
-                  @click.stop="toggle(opname.id)"
-                >
-                  <i class="fa-solid fa-eye mr-1"></i>
-                  {{ isOpen(opname.id) ? 'Tutup' : 'View' }}
-                </button>
-              </div>
-            </div>
-
-            <div v-if="isOpen(opname.id)" class="overflow-x-auto">
-              <div v-if="opname.notes" class="px-4 py-2 text-sm text-gray-600 border-b bg-white">
-                <span class="font-semibold">Notes:</span> {{ opname.notes }}
-              </div>
-              <table class="min-w-full divide-y divide-gray-200 text-sm">
-                <thead class="bg-gray-50">
-                  <tr>
-                    <th class="px-3 py-3 text-left text-xs font-bold text-gray-600 uppercase">Nama Item</th>
-                    <th class="px-3 py-3 text-right text-xs font-bold text-gray-600 uppercase">Qty Fisik</th>
-                    <th class="px-3 py-3 text-right text-xs font-bold text-gray-600 uppercase">Qty System</th>
-                    <th class="px-3 py-3 text-right text-xs font-bold text-gray-600 uppercase">Selisih</th>
-                    <th class="px-3 py-3 text-right text-xs font-bold text-gray-600 uppercase">Nilai Qty Fisik</th>
-                    <th class="px-3 py-3 text-right text-xs font-bold text-gray-600 uppercase">Nilai Qty System</th>
-                    <th class="px-3 py-3 text-right text-xs font-bold text-gray-600 uppercase">Nilai Selisih</th>
-                    <th class="px-3 py-3 text-left text-xs font-bold text-gray-600 uppercase">Reason</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-100">
-                  <tr v-for="item in opname.items" :key="item.id" class="hover:bg-gray-50 align-top">
-                    <td class="px-3 py-3">
-                      <div class="font-medium text-gray-900">{{ item.item_name }}</div>
-                      <div class="text-xs text-gray-400">{{ item.item_code }} · {{ item.category_name }}</div>
-                    </td>
-                    <td class="px-3 py-3 text-right whitespace-nowrap">
-                      {{ formatNumber(item.qty_physical_small) }}
-                      <span class="text-xs text-gray-400">{{ item.small_unit_name }}</span>
-                    </td>
-                    <td class="px-3 py-3 text-right whitespace-nowrap">
-                      {{ formatNumber(item.qty_system_small) }}
-                      <span class="text-xs text-gray-400">{{ item.small_unit_name }}</span>
-                    </td>
-                    <td class="px-3 py-3 text-right whitespace-nowrap font-semibold" :class="getDiffClass(item.qty_diff_small)">
-                      {{ formatNumberWithSign(item.qty_diff_small) }}
-                    </td>
-                    <td class="px-3 py-3 text-right whitespace-nowrap">{{ formatCurrency(item.value_physical) }}</td>
-                    <td class="px-3 py-3 text-right whitespace-nowrap">{{ formatCurrency(item.value_system) }}</td>
-                    <td class="px-3 py-3 text-right whitespace-nowrap font-semibold" :class="getValueClass(item.value_diff)">
-                      {{ formatCurrencyWithSign(item.value_diff) }}
-                    </td>
-                    <td class="px-3 py-3 text-gray-700 max-w-xs whitespace-pre-line">{{ item.reason || '-' }}</td>
-                  </tr>
-                </tbody>
-                <tfoot class="bg-gray-50 font-semibold">
-                  <tr>
-                    <td class="px-3 py-3" colspan="4">Total</td>
-                    <td class="px-3 py-3 text-right">{{ formatCurrency(opname.total_value_physical) }}</td>
-                    <td class="px-3 py-3 text-right">{{ formatCurrency(opname.total_value_system) }}</td>
-                    <td class="px-3 py-3 text-right" :class="getValueClass(opname.total_value_diff)">
-                      {{ formatCurrencyWithSign(opname.total_value_diff) }}
-                    </td>
-                    <td></td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          </div>
+                </td>
+                <td class="px-4 py-3 text-right">{{ opname.items_count }}</td>
+                <td class="px-4 py-3 text-right">{{ opname.diff_items_count }}</td>
+                <td class="px-4 py-3 text-right font-semibold" :class="getValueClass(opname.total_value_diff)">
+                  {{ formatCurrencyWithSign(opname.total_value_diff) }}
+                </td>
+                <td class="px-4 py-3">{{ opname.created_by }}</td>
+                <td class="px-4 py-3 text-center">
+                  <Link
+                    :href="route('outlet-stock-opname-report.show', opname.id)"
+                    class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700"
+                  >
+                    <i class="fa-solid fa-eye"></i> View
+                  </Link>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
 
         <div class="mt-6 flex flex-col sm:flex-row justify-between items-center gap-4 p-4 bg-white rounded-xl shadow border">
@@ -290,16 +191,16 @@
             <button
               v-if="pagination.current_page > 1"
               @click="goToPage(pagination.current_page - 1)"
-              class="px-4 py-2 bg-gray-200 text-gray-700 rounded hover:bg-gray-300 transition"
+              class="px-4 py-2 bg-gray-200 text-gray-700 rounded hover:bg-gray-300"
             >
-              <i class="fa-solid fa-chevron-left mr-1"></i> Sebelumnya
+              Sebelumnya
             </button>
             <button
               v-if="pagination.current_page < pagination.total_pages"
               @click="goToPage(pagination.current_page + 1)"
-              class="px-4 py-2 bg-gray-200 text-gray-700 rounded hover:bg-gray-300 transition"
+              class="px-4 py-2 bg-gray-200 text-gray-700 rounded hover:bg-gray-300"
             >
-              Selanjutnya <i class="fa-solid fa-chevron-right ml-1"></i>
+              Selanjutnya
             </button>
           </div>
         </div>
@@ -308,7 +209,6 @@
       <div v-else class="bg-white rounded-xl shadow-xl p-12 text-center">
         <i class="fa-solid fa-inbox text-gray-400 text-6xl mb-4"></i>
         <p class="text-gray-500 text-lg font-medium">Tidak ada data stock opname</p>
-        <p class="text-gray-400 text-sm mt-2">Sesuaikan filter lalu klik Load Data</p>
       </div>
     </div>
   </AppLayout>
@@ -316,7 +216,7 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue';
-import { router } from '@inertiajs/vue3';
+import { router, Link } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 
 const props = defineProps({
@@ -332,10 +232,7 @@ const props = defineProps({
 });
 
 const loading = ref(false);
-const exporting = ref(null);
-const openMap = ref({});
 const dataLoaded = ref(!!props.dataLoaded);
-
 const outlets = ref(props.outlets || []);
 const warehouseOutlets = ref(props.warehouseOutlets || []);
 const statuses = ref(props.statuses || []);
@@ -360,25 +257,6 @@ watch(() => props.dataLoaded, (v) => { dataLoaded.value = !!v; }, { immediate: t
 watch(() => props.warehouseOutlets, (v) => { warehouseOutlets.value = v || []; });
 watch(() => props.totals, (v) => { totals.value = v || {}; });
 watch(() => props.pagination, (v) => { pagination.value = v || {}; });
-watch(() => props.stockOpnames, () => { openMap.value = {}; });
-
-function isOpen(id) {
-  return !!openMap.value[id];
-}
-
-function toggle(id) {
-  openMap.value = { ...openMap.value, [id]: !openMap.value[id] };
-}
-
-function expandAll() {
-  const next = {};
-  safeOpnames.value.forEach((o) => { next[o.id] = true; });
-  openMap.value = next;
-}
-
-function collapseAll() {
-  openMap.value = {};
-}
 
 function queryParams(includeLoad = false) {
   const params = {
@@ -398,10 +276,7 @@ function queryParams(includeLoad = false) {
 
 function onOutletChange() {
   filters.value.warehouse_outlet_id = '';
-  router.get(route('outlet-stock-opname-report.index'), {
-    ...queryParams(false),
-    load: false,
-  }, {
+  router.get(route('outlet-stock-opname-report.index'), { ...queryParams(false), load: false }, {
     preserveState: true,
     preserveScroll: true,
     only: ['warehouseOutlets', 'filters'],
@@ -428,41 +303,8 @@ function goToPage(page) {
   });
 }
 
-function buildExportQuery() {
-  const params = new URLSearchParams();
-  Object.entries(queryParams(false)).forEach(([key, value]) => {
-    if (value === undefined || value === null || value === '') return;
-    params.set(key, String(value));
-  });
-  return params.toString();
-}
-
-function exportExcel() {
-  if (!safeOpnames.value.length) return;
-  exporting.value = 'excel';
-  window.open(`${route('outlet-stock-opname-report.export-excel')}?${buildExportQuery()}`, '_blank');
-  window.setTimeout(() => { exporting.value = null; }, 2000);
-}
-
-function exportPdf() {
-  if (!safeOpnames.value.length) return;
-  exporting.value = 'pdf';
-  window.open(`${route('outlet-stock-opname-report.export-pdf')}?${buildExportQuery()}`, '_blank');
-  window.setTimeout(() => { exporting.value = null; }, 2000);
-}
-
-function formatNumber(value) {
-  return Number(value || 0).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
 function formatCurrency(value) {
   return 'Rp ' + Number(value || 0).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function formatNumberWithSign(value) {
-  const num = Number(value || 0);
-  const formatted = formatNumber(num);
-  return num > 0 ? `+${formatted}` : formatted;
 }
 
 function formatCurrencyWithSign(value) {
@@ -476,14 +318,10 @@ function formatDate(value) {
   return new Date(value).toLocaleDateString('id-ID');
 }
 
-function getDiffClass(value) {
+function getValueClass(value) {
   if (Number(value) > 0) return 'text-green-600';
   if (Number(value) < 0) return 'text-red-600';
   return 'text-gray-800';
-}
-
-function getValueClass(value) {
-  return getDiffClass(value);
 }
 
 function getStatusClass(status) {
