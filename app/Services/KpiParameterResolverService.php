@@ -90,6 +90,9 @@ class KpiParameterResolverService
 
     private ?bool $hasTrainingTable = null;
 
+    /** @var list<int>|null */
+    private ?array $foodCourtOutletIds = null;
+
     /** @var list<string> */
     private const CVCC_NEGATIVE_SEVERITIES = [
         'minor', 'major', 'critical', 'mild_negative', 'negative', 'severe',
@@ -646,6 +649,7 @@ class KpiParameterResolverService
                 $period['end_date'],
                 null,
                 (int) ($context['user_id'] ?? 0),
+                true,
             ),
             'qa2_recipe_compliance_score' => $this->resolveQa2RecipeComplianceScore(
                 $outletIds,
@@ -1754,6 +1758,7 @@ class KpiParameterResolverService
     /**
      * QA2 Audits — skor compliance C / (C + NC) per outlet, lalu rata-rata antar outlet scope.
      * Filter divisi dari Regional Management area (Bar/Kitchen/Service → template BRA/KTA/SVA).
+     * Outlet food court (is_fc = 1) memakai template FCA bila $foodCourtUsesFca.
      * Tanpa assignment regional: semua template (perilaku lama).
      *
      * @param  list<int>  $outletIds
@@ -1765,17 +1770,24 @@ class KpiParameterResolverService
         string $endDate,
         ?array $parameterCodes = null,
         int $userId = 0,
+        bool $foodCourtUsesFca = false,
     ): ?float {
         if (empty($outletIds) || ! DB::getSchemaBuilder()->hasTable('qa2_audits')) {
             return null;
         }
 
-        $templateIds = $this->resolveQa2TemplateIdsForRegionalUser($userId);
+        $regionalTemplateIds = $this->resolveQa2TemplateIdsForRegionalUser($userId);
+        $fcaTemplateIds = $foodCourtUsesFca ? $this->qa2TemplateIdsByCodes(['FCA']) : null;
 
         $scores = [];
         foreach (array_values(array_unique(array_filter(array_map('intval', $outletIds)))) as $outletId) {
             if ($outletId <= 0) {
                 continue;
+            }
+
+            $templateIds = $regionalTemplateIds;
+            if ($foodCourtUsesFca && $this->outletIsFoodCourt($outletId)) {
+                $templateIds = $fcaTemplateIds ?? [];
             }
 
             $score = $this->resolveQa2AuditScoreForOutlet(
@@ -1824,6 +1836,20 @@ class KpiParameterResolverService
             return null;
         }
 
+        return $this->qa2TemplateIdsByCodes($codes);
+    }
+
+    /**
+     * @param  list<string>  $codes
+     * @return list<int>|null
+     */
+    private function qa2TemplateIdsByCodes(array $codes): ?array
+    {
+        $codes = array_values(array_unique(array_filter(array_map('strval', $codes))));
+        if ($codes === [] || ! DB::getSchemaBuilder()->hasTable('qa2_templates')) {
+            return null;
+        }
+
         $ids = DB::table('qa2_templates')
             ->whereIn('code', $codes)
             ->where('status', 'A')
@@ -1834,6 +1860,25 @@ class KpiParameterResolverService
             ->all();
 
         return $ids === [] ? null : $ids;
+    }
+
+    private function outletIsFoodCourt(int $outletId): bool
+    {
+        if ($outletId <= 0 || ! DB::getSchemaBuilder()->hasColumn('tbl_data_outlet', 'is_fc')) {
+            return false;
+        }
+
+        if ($this->foodCourtOutletIds === null) {
+            $this->foodCourtOutletIds = DB::table('tbl_data_outlet')
+                ->where('is_fc', 1)
+                ->pluck('id_outlet')
+                ->map(fn ($id) => (int) $id)
+                ->filter(fn ($id) => $id > 0)
+                ->values()
+                ->all();
+        }
+
+        return in_array($outletId, $this->foodCourtOutletIds, true);
     }
 
     /**

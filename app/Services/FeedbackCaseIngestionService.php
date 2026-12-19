@@ -12,11 +12,32 @@ class FeedbackCaseIngestionService
     {
         $google = $this->ingestGoogleAndInstagramAiItems($limitPerSource);
         $guest = $this->ingestGuestCommentForms($limitPerSource);
+        $backfill = $this->backfillMissingOutlets();
 
         return [
             'google_instagram' => $google,
             'guest_comment' => $guest,
+            'outlet_backfill' => $backfill,
             'total_upserted' => $google['upserted'] + $guest['upserted'],
+        ];
+    }
+
+    /**
+     * Isi id_outlet case Google Review yang kosong.
+     * Report manual_db mencakup banyak outlet, jadi outlet diambil dari review sumber.
+     *
+     * @return array{manual: int, report: int, reports_updated: int}
+     */
+    public function backfillMissingOutlets(): array
+    {
+        if (! Schema::hasTable('feedback_cases')) {
+            return ['manual' => 0, 'report' => 0, 'reports_updated' => 0];
+        }
+
+        return [
+            'manual' => $this->backfillManualGoogleReviewOutlets(),
+            'report' => $this->backfillSingleOutletReportCases(),
+            'reports_updated' => $this->backfillSingleOutletReports(),
         ];
     }
 
@@ -35,8 +56,14 @@ class FeedbackCaseIngestionService
             'i.source_post_url',
             'r.source',
             'r.id_outlet',
+            'r.place_id',
+            'r.nama_outlet',
+            'r.place_name',
             'i.created_at',
         ];
+        if (Schema::hasColumn('google_review_ai_items', 'source_item_id')) {
+            $selectGi[] = 'i.source_item_id';
+        }
         if (Schema::hasColumn('google_review_ai_items', 'follow_up_target')) {
             $selectGi[] = 'i.follow_up_target';
             $selectGi[] = 'i.impact';
@@ -60,6 +87,14 @@ class FeedbackCaseIngestionService
                 ->whereIn('source_ref', $sourceRefs)
                 ->pluck('meta', 'source_ref')
                 ->all();
+        $existingOutletByRef = $sourceRefs === []
+            ? []
+            : DB::table('feedback_cases')
+                ->whereIn('source_ref', $sourceRefs)
+                ->pluck('id_outlet', 'source_ref')
+                ->all();
+        $manualOutletByReviewId = $this->manualReviewOutletMap($rows);
+        $outletLookup = $this->outletLookupMaps();
 
         $payload = [];
         foreach ($rows as $row) {
@@ -98,7 +133,12 @@ class FeedbackCaseIngestionService
                 'source_ref' => $sourceRef,
                 'source_report_id' => (int) $row->report_id,
                 'source_item_id' => (int) $row->id,
-                'id_outlet' => $row->id_outlet !== null ? (int) $row->id_outlet : null,
+                'id_outlet' => $this->resolveAiItemOutletId(
+                    $row,
+                    $manualOutletByReviewId,
+                    $outletLookup,
+                    $existingOutletByRef[$sourceRef] ?? null,
+                ),
                 'channel_account' => $this->nullableTrim($row->source_account ?? null),
                 'author_name' => $this->nullableTrim($row->author ?? null),
                 'customer_contact' => null,
@@ -278,6 +318,244 @@ class FeedbackCaseIngestionService
             'selected' => count($rows),
             'upserted' => count($payload),
         ];
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, object>  $rows
+     * @return array<int, int>
+     */
+    private function manualReviewOutletMap($rows): array
+    {
+        if (! Schema::hasTable('google_review_manual_reviews') || ! Schema::hasColumn('google_review_ai_items', 'source_item_id')) {
+            return [];
+        }
+
+        $reviewIds = [];
+        foreach ($rows as $row) {
+            if ((string) ($row->source ?? '') !== 'manual_db') {
+                continue;
+            }
+            $reviewId = (int) ($row->source_item_id ?? 0);
+            if ($reviewId > 0) {
+                $reviewIds[$reviewId] = $reviewId;
+            }
+        }
+
+        if ($reviewIds === []) {
+            return [];
+        }
+
+        $map = [];
+        $reviews = DB::table('google_review_manual_reviews')
+            ->whereIn('id', array_values($reviewIds))
+            ->get(['id', 'id_outlet']);
+        foreach ($reviews as $review) {
+            $outletId = (int) ($review->id_outlet ?? 0);
+            if ($outletId > 0) {
+                $map[(int) $review->id] = $outletId;
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * @return array{by_place_id: array<string, int>, by_name: array<string, int>}
+     */
+    private function outletLookupMaps(): array
+    {
+        $byPlaceId = [];
+        $byName = [];
+        $nameCounts = [];
+
+        $outlets = DB::table('tbl_data_outlet')->get(['id_outlet', 'nama_outlet', 'place_id']);
+        foreach ($outlets as $outlet) {
+            $outletId = (int) $outlet->id_outlet;
+            if ($outletId <= 0) {
+                continue;
+            }
+
+            $placeId = trim((string) ($outlet->place_id ?? ''));
+            if ($placeId !== '' && ! isset($byPlaceId[$placeId])) {
+                $byPlaceId[$placeId] = $outletId;
+            }
+
+            $name = mb_strtolower(trim((string) ($outlet->nama_outlet ?? '')));
+            if ($name === '') {
+                continue;
+            }
+            $nameCounts[$name] = ($nameCounts[$name] ?? 0) + 1;
+            $byName[$name] = $outletId;
+        }
+
+        foreach ($nameCounts as $name => $count) {
+            if ($count > 1) {
+                unset($byName[$name]);
+            }
+        }
+
+        return [
+            'by_place_id' => $byPlaceId,
+            'by_name' => $byName,
+        ];
+    }
+
+    /**
+     * @param  array<int, int>  $manualOutletByReviewId
+     * @param  array{by_place_id: array<string, int>, by_name: array<string, int>}  $outletLookup
+     */
+    private function resolveAiItemOutletId(
+        object $row,
+        array $manualOutletByReviewId,
+        array $outletLookup,
+        mixed $existingOutlet,
+    ): ?int {
+        $reportOutlet = (int) ($row->id_outlet ?? 0);
+        if ($reportOutlet > 0) {
+            return $reportOutlet;
+        }
+
+        if ((string) ($row->source ?? '') === 'manual_db') {
+            $reviewId = (int) ($row->source_item_id ?? 0);
+            $manualOutlet = (int) ($manualOutletByReviewId[$reviewId] ?? 0);
+            if ($manualOutlet > 0) {
+                return $manualOutlet;
+            }
+        } else {
+            $placeId = trim((string) ($row->place_id ?? ''));
+            if ($placeId !== '' && isset($outletLookup['by_place_id'][$placeId])) {
+                return $outletLookup['by_place_id'][$placeId];
+            }
+
+            foreach ([$row->nama_outlet ?? null, $row->place_name ?? null] as $name) {
+                $key = mb_strtolower(trim((string) $name));
+                if ($key !== '' && isset($outletLookup['by_name'][$key])) {
+                    return $outletLookup['by_name'][$key];
+                }
+            }
+        }
+
+        $kept = (int) ($existingOutlet ?? 0);
+
+        return $kept > 0 ? $kept : null;
+    }
+
+    private function backfillManualGoogleReviewOutlets(): int
+    {
+        if (
+            ! Schema::hasTable('google_review_ai_items')
+            || ! Schema::hasTable('google_review_ai_reports')
+            || ! Schema::hasTable('google_review_manual_reviews')
+            || ! Schema::hasColumn('google_review_ai_items', 'source_item_id')
+        ) {
+            return 0;
+        }
+
+        return DB::update(
+            'UPDATE feedback_cases c
+             INNER JOIN google_review_ai_items i ON i.id = c.source_item_id
+             INNER JOIN google_review_ai_reports r ON r.id = i.report_id
+             INNER JOIN google_review_manual_reviews m ON m.id = i.source_item_id
+             SET c.id_outlet = m.id_outlet, c.updated_at = ?
+             WHERE c.source_type = ?
+               AND (c.id_outlet IS NULL OR c.id_outlet = 0)
+               AND r.source = ?
+               AND m.id_outlet IS NOT NULL
+               AND m.id_outlet > 0',
+            [now(), 'google_review', 'manual_db'],
+        );
+    }
+
+    private function backfillSingleOutletReportCases(): int
+    {
+        if (! Schema::hasTable('google_review_ai_reports')) {
+            return 0;
+        }
+
+        $updated = 0;
+        $lookup = $this->outletLookupMaps();
+        $reports = DB::table('google_review_ai_reports')
+            ->whereNotIn('source', ['manual_db', 'instagram_comments_db'])
+            ->get(['id', 'id_outlet', 'place_id', 'nama_outlet', 'place_name']);
+
+        foreach ($reports as $report) {
+            $outletId = $this->resolveReportOutletId($report, $lookup);
+            if ($outletId === null) {
+                continue;
+            }
+
+            $updated += DB::table('feedback_cases')
+                ->where('source_report_id', $report->id)
+                ->where('source_type', 'google_review')
+                ->where(function ($q) {
+                    $q->whereNull('id_outlet')->orWhere('id_outlet', 0);
+                })
+                ->update([
+                    'id_outlet' => $outletId,
+                    'updated_at' => now(),
+                ]);
+        }
+
+        return $updated;
+    }
+
+    private function backfillSingleOutletReports(): int
+    {
+        if (! Schema::hasTable('google_review_ai_reports')) {
+            return 0;
+        }
+
+        $updated = 0;
+        $lookup = $this->outletLookupMaps();
+        $reports = DB::table('google_review_ai_reports')
+            ->whereNotIn('source', ['manual_db', 'instagram_comments_db'])
+            ->where(function ($q) {
+                $q->whereNull('id_outlet')->orWhere('id_outlet', 0);
+            })
+            ->get(['id', 'id_outlet', 'place_id', 'nama_outlet', 'place_name']);
+
+        foreach ($reports as $report) {
+            $outletId = $this->resolveReportOutletId($report, $lookup);
+            if ($outletId === null) {
+                continue;
+            }
+
+            $outletName = DB::table('tbl_data_outlet')->where('id_outlet', $outletId)->value('nama_outlet');
+            $updated += DB::table('google_review_ai_reports')
+                ->where('id', $report->id)
+                ->update([
+                    'id_outlet' => $outletId,
+                    'nama_outlet' => $outletName,
+                    'updated_at' => now(),
+                ]);
+        }
+
+        return $updated;
+    }
+
+    /**
+     * @param  array{by_place_id: array<string, int>, by_name: array<string, int>}  $lookup
+     */
+    private function resolveReportOutletId(object $report, array $lookup): ?int
+    {
+        $reportOutlet = (int) ($report->id_outlet ?? 0);
+        if ($reportOutlet > 0) {
+            return $reportOutlet;
+        }
+
+        $placeId = trim((string) ($report->place_id ?? ''));
+        if ($placeId !== '' && isset($lookup['by_place_id'][$placeId])) {
+            return $lookup['by_place_id'][$placeId];
+        }
+
+        foreach ([$report->nama_outlet ?? null, $report->place_name ?? null] as $name) {
+            $key = mb_strtolower(trim((string) $name));
+            if ($key !== '' && isset($lookup['by_name'][$key])) {
+                return $lookup['by_name'][$key];
+            }
+        }
+
+        return null;
     }
 
     private function normalizeEventAt(mixed $primary, mixed $fallback): string

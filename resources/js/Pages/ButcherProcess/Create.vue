@@ -410,10 +410,10 @@ const wholeItems = ref([])
 const selectedWhole = ref({})
 const expandedWhole = ref({})
 
-// Ambil kode kategori yang diizinkan
-const allowedCategoryCodes = ['MT', 'BK', 'BP', 'SP', 'SF'];
+// Kode kategori yang boleh dipilih sebagai Item PCS
+const allowedCategoryCodes = ['MT', 'BK', 'BP', 'SP', 'SF', 'PS'];
 
-// Filter pcsItems agar hanya yang kategori MT, BK, BP, SP, SF yang muncul
+// Filter pcsItems: MT, BK, BP, SP, SF, dan Perishable (PS)
 const filteredPcsItems = computed(() => {
   return (props.pcsItems || []).filter(item =>
     allowedCategoryCodes.includes(item.category_code)

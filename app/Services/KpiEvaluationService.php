@@ -681,7 +681,7 @@ class KpiEvaluationService
             'cvcc_service_complaint_count' => 'Sumber ERP: CVCC — komplain negative yang masuk regional Service.',
             'cvcc_service_negative_complaint_count' => 'Sumber ERP: CVCC — komplain negative yang masuk regional Service.',
             'cvcc_total_review_count' => 'Sumber ERP: CVCC — total semua komplain negative periode (tanpa filter regional).',
-            'qa2_audit1_score' => 'Sumber ERP: QA2 Audits — skor kepatuhan per divisi Regional Management (Bar→BRA, Service→SVA, Kitchen→KTA; rata-rata outlet scope).',
+            'qa2_audit1_score' => 'Sumber ERP: QA2 Audits — skor kepatuhan per divisi Regional Management (Bar→BRA, Service→SVA, Kitchen→KTA). Outlet food court memakai template FCA. Rata-rata outlet scope.',
             'qa2_recipe_compliance_score' => 'Sumber ERP: QA2 Audits — recipe compliance BRA-1.5.3 & BRA-1.4.6 (C / (C+NC)).',
             'just_academy_training_completion' => 'Sumber ERP: Just Academy — % training plan yang dibuat user/bawahan Regional (aktif) dan sudah di-conduct (status completed).',
             'just_academy_competency_assessment_score' => 'Sumber ERP: Just Academy — % plan method Competency Assessment yang dibuat user/bawahan Regional (aktif) dan sudah di-conduct (status completed).',
