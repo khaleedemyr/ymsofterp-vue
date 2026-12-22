@@ -783,10 +783,8 @@ watch(selectedDate, (newDate) => {
     content: '×';
 }
 
-/* Ensure modal has proper z-index */
-.fixed.inset-0 {
-    z-index: 50;
-}
+/* Jangan set z-index global pada .fixed.inset-0.
+   Aturan itu ikut mengenai overlay sidebar di AppLayout dan menutup seluruh layar HP. */
 
 /* Fix multiselect positioning in modal */
 .multiselect {

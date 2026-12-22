@@ -1246,7 +1246,8 @@ function formatCurrency(amount) {
     <audio ref="notificationSound" src="/sounds/aya_gawean_anyar_ringtone.mp3" preload="auto"></audio>
     
     <!-- Sidebar -->
-    <aside v-if="!isExternalUser" :class="['transition-all duration-300 flex flex-col fixed z-30 h-full bg-white shadow-xl border-r border-gray-200', isMobileLayout ? (sidebarOpen ? 'w-72 translate-x-0' : 'w-72 -translate-x-full') : (sidebarOpen ? 'w-72' : 'w-20')]">
+    <!-- z-index inline menjaga sidebar di atas overlay, termasuk jika CSS halaman lain menimpa kelas Tailwind. -->
+    <aside v-if="!isExternalUser" :class="['transition-all duration-300 flex flex-col fixed z-30 h-full bg-white shadow-xl border-r border-gray-200', isMobileLayout ? (sidebarOpen ? 'w-72 translate-x-0' : 'w-72 -translate-x-full') : (sidebarOpen ? 'w-72' : 'w-20')]" :style="{ zIndex: 60 }">
         <!-- Sidebar Header -->
         <div class="flex items-center justify-between h-20 px-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white">
             <div class="flex items-center gap-3 flex-1 min-w-0">
@@ -1339,12 +1340,13 @@ function formatCurrency(amount) {
     <div
         v-if="!isExternalUser && isMobileLayout && sidebarOpen"
         class="fixed inset-0 z-20 bg-black/40"
+        :style="{ zIndex: 40 }"
         @click="sidebarOpen = false"
     ></div>
     <!-- Main Content -->
     <div :class="['flex-1 flex flex-col min-h-screen transition-all duration-300', isExternalUser || isMobileLayout ? 'ml-0' : (sidebarOpen ? 'ml-72' : 'ml-20')]">
         <!-- Navbar -->
-        <header class="h-16 bg-white/95 backdrop-blur-md border-b border-gray-200/50 flex items-center px-3 sm:px-6 justify-between shadow-sm navbar-modern sticky top-0 z-20">
+        <header class="h-16 bg-white/95 backdrop-blur-md border-b border-gray-200/50 flex items-center px-3 sm:px-6 justify-between shadow-sm navbar-modern sticky top-0 z-20" :style="{ zIndex: 45 }">
             <div class="flex items-center gap-4">
                 <button v-if="!isExternalUser" @click="toggleSidebar" class="md:hidden text-gray-600 hover:text-blue-600 focus:outline-none p-2 rounded-lg hover:bg-gray-100 transition-all duration-200">
                     <i class="fas fa-bars text-lg"></i>
