@@ -158,6 +158,13 @@ class FoodFloorOrderController extends Controller
             if ($forceStandardUnit && $master) {
                 $orderUnit = FloorOrderItemPriceResolver::floorOrderUnitName($master, $unitNameById);
                 if ($orderUnit !== '') {
+                    $item['qty'] = FloorOrderItemPriceResolver::convertQtyToUnit(
+                        (float) ($item['qty'] ?? 0),
+                        $unitName !== '' ? $unitName : null,
+                        $orderUnit,
+                        $master,
+                        $unitNameById,
+                    );
                     $item['unit'] = $orderUnit;
                     $unitName = $orderUnit;
                 }
@@ -346,6 +353,13 @@ class FoodFloorOrderController extends Controller
             if ($forceStandardUnit && $masterItem) {
                 $orderUnit = FloorOrderItemPriceResolver::floorOrderUnitName($masterItem, $unitNameById);
                 if ($orderUnit !== '') {
+                    $qty = FloorOrderItemPriceResolver::convertQtyToUnit(
+                        $qty,
+                        $unitName !== '' ? $unitName : null,
+                        $orderUnit,
+                        $masterItem,
+                        $unitNameById,
+                    );
                     $unitName = $orderUnit;
                 }
                 // Kunci: unit pesanan standar + harga sesuai UoM. Jangan percaya harga client.

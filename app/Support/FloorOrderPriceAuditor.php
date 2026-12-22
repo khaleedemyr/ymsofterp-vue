@@ -88,11 +88,16 @@ final class FloorOrderPriceAuditor
             $regionId = $row->region_id ? (int) $row->region_id : null;
             $outletId = $row->id_outlet ? (string) $row->id_outlet : null;
             $unitName = (string) ($row->unit ?? '');
+            $orderUnit = FloorOrderItemPriceResolver::floorOrderUnitName($item, $this->unitNameById);
+            $qty = (float) $row->qty;
+            $expectedQty = $orderUnit !== ''
+                ? FloorOrderItemPriceResolver::convertQtyToUnit($qty, $unitName !== '' ? $unitName : null, $orderUnit, $item, $this->unitNameById)
+                : $qty;
 
             // RO Utama/Tambahan: expected selalu medium + guard (abaikan label Recipe di unit).
             $expected = FloorOrderItemPriceResolver::sanitizeNonSupplierLinePrice(
                 $itemId,
-                $unitName !== '' ? $unitName : null,
+                $orderUnit !== '' ? $orderUnit : ($unitName !== '' ? $unitName : null),
                 $regionId,
                 $outletId,
                 $item,
@@ -121,7 +126,8 @@ final class FloorOrderPriceAuditor
             }
 
             $current = (float) $row->price;
-            if (abs($expected - $current) < 0.01) {
+            $unitChanged = $orderUnit !== '' && strcasecmp(trim($unitName), $orderUnit) !== 0;
+            if (abs($expected - $current) < 0.01 && ! $unitChanged && abs($expectedQty - $qty) < 0.0001) {
                 $matched++;
                 continue;
             }
@@ -136,11 +142,13 @@ final class FloorOrderPriceAuditor
                 'status' => (string) ($row->status ?? ''),
                 'outlet' => (string) ($row->nama_outlet ?? ''),
                 'unit' => $unitName,
+                'expected_unit' => $orderUnit !== '' ? $orderUnit : $unitName,
                 'unit_tier' => $resolved['tier'],
-                'qty' => (float) $row->qty,
+                'qty' => $qty,
+                'expected_qty' => $expectedQty,
                 'current_price' => $current,
                 'expected_price' => $expected,
-                'expected_subtotal' => round($expected * (float) $row->qty, 2),
+                'expected_subtotal' => round($expected * $expectedQty, 2),
                 'diff' => round($current - $expected, 2),
                 'price_large' => $resolved['large'],
                 'pricing_mode' => $resolved['mode'],
@@ -170,13 +178,21 @@ final class FloorOrderPriceAuditor
         $affectedOrderIds = [];
 
         foreach ($fixes as $f) {
+            $update = [
+                'price' => $f['expected_price'],
+                'subtotal' => $f['expected_subtotal'],
+                'updated_at' => now(),
+            ];
+            if (isset($f['expected_unit']) && $f['expected_unit'] !== '') {
+                $update['unit'] = $f['expected_unit'];
+            }
+            if (isset($f['expected_qty'])) {
+                $update['qty'] = $f['expected_qty'];
+            }
             DB::table('food_floor_order_items')
                 ->where('id', $f['line_id'])
-                ->update([
-                    'price' => $f['expected_price'],
-                    'subtotal' => $f['expected_subtotal'],
-                    'updated_at' => now(),
-                ]);
+                ->update($update);
+            $this->syncPackingListLine((int) $f['line_id'], $update);
             $affectedOrderIds[$f['floor_order_id']] = true;
             $updated++;
         }
@@ -262,12 +278,24 @@ final class FloorOrderPriceAuditor
                     $this->unitNameById,
                     (float) $row->price,
                 );
-                // Rapikan label unit ke unit pesanan standar (Pack bila medium=Repack).
+                // Rapikan unit ke satuan pesanan standar, dan qty ikut dikonversi.
                 if ($orderUnit !== '' && strtolower(trim($unitName)) !== strtolower($orderUnit)) {
-                    DB::table('food_floor_order_items')->where('id', $row->id)->update([
+                    $convertedQty = FloorOrderItemPriceResolver::convertQtyToUnit(
+                        (float) $row->qty,
+                        $unitName !== '' ? $unitName : null,
+                        $orderUnit,
+                        $item,
+                        $this->unitNameById,
+                    );
+                    $lineUpdate = [
                         'unit' => $orderUnit,
+                        'qty' => $convertedQty,
                         'updated_at' => now(),
-                    ]);
+                    ];
+                    DB::table('food_floor_order_items')->where('id', $row->id)->update($lineUpdate);
+                    $this->syncPackingListLine((int) $row->id, $lineUpdate);
+                    $row->qty = $convertedQty;
+                    $row->unit = $orderUnit;
                 }
             } else {
                 $resolved = $this->resolveExpected($itemId, $unitName, $regionId, $outletId);
@@ -278,7 +306,13 @@ final class FloorOrderPriceAuditor
                 continue;
             }
             $current = (float) $row->price;
+            $expectedSubtotal = round($expected * (float) $row->qty, 2);
             if (abs($expected - $current) < 0.01) {
+                // Qty bisa sudah dikonversi meski harga satuan sudah benar.
+                DB::table('food_floor_order_items')->where('id', $row->id)->update([
+                    'subtotal' => $expectedSubtotal,
+                    'updated_at' => now(),
+                ]);
                 continue;
             }
 
@@ -286,7 +320,9 @@ final class FloorOrderPriceAuditor
                 'line_id' => (int) $row->id,
                 'floor_order_id' => (int) $row->floor_order_id,
                 'expected_price' => $expected,
-                'expected_subtotal' => round($expected * (float) $row->qty, 2),
+                'expected_qty' => (float) $row->qty,
+                'expected_unit' => (string) ($row->unit ?? ''),
+                'expected_subtotal' => $expectedSubtotal,
             ];
         }
 
@@ -297,6 +333,25 @@ final class FloorOrderPriceAuditor
         $stats = $this->applyFixes($fixes);
 
         return ['updated' => $stats['updated'], 'lines_checked' => $rows->count()];
+    }
+
+    /** Samakan qty/unit packing list bila baris RO dikonversi ke satuan pesanan. */
+    private function syncPackingListLine(int $floorOrderItemId, array $update): void
+    {
+        $packingUpdate = ['updated_at' => now()];
+        if (isset($update['qty'])) {
+            $packingUpdate['qty'] = $update['qty'];
+        }
+        if (isset($update['unit'])) {
+            $packingUpdate['unit'] = $update['unit'];
+        }
+        if (count($packingUpdate) === 1) {
+            return;
+        }
+
+        DB::table('food_packing_list_items')
+            ->where('food_floor_order_item_id', $floorOrderItemId)
+            ->update($packingUpdate);
     }
 
     /** @param  list<int>  $itemIds */

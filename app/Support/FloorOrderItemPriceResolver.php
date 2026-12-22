@@ -10,9 +10,8 @@ use Illuminate\Support\Facades\Schema;
  * Harga jual RO per satuan pesanan standar.
  * item_prices menyimpan harga per satuan large; mode auto = Food GR pusat +12%.
  *
- * Default order unit = medium (Pack/Pcs). Pengecualian: bila medium = Repack
- * dan large berbeda (mis. Gram > Repack > Pack), RO memakai large (Pack)
- * supaya qty Pack tidak tertempel harga Repack.
+ * Default order unit = medium. Item yang di-repack di HO memakai medium Repack,
+ * karena outlet memesan hasil repack, bukan Pack utuh dari vendor.
  */
 final class FloorOrderItemPriceResolver
 {
@@ -54,17 +53,58 @@ final class FloorOrderItemPriceResolver
         $mediumName = trim((string) ($unitNameById[$mediumId] ?? ''));
         $largeName = trim((string) ($unitNameById[$largeId] ?? ''));
 
-        // Repack adalah satuan internal; outlet order Pack (large).
-        if ($mediumName !== '' && strcasecmp($mediumName, 'Repack') === 0
-            && $largeName !== '' && strcasecmp($largeName, $mediumName) !== 0) {
-            return $largeName;
-        }
-
+        // Medium adalah satuan pesan outlet, termasuk Repack hasil olahan HO.
         if ($mediumName !== '') {
             return $mediumName;
         }
 
         return $largeName !== '' ? $largeName : '';
+    }
+
+    /**
+     * Ubah qty dari satuan lama ke satuan pesanan RO, supaya 1 Pack tidak terbaca sebagai 1 Repack.
+     *
+     * @param  array<int,string>|null  $unitNameById
+     */
+    public static function convertQtyToUnit(
+        float $qty,
+        ?string $fromUnit,
+        ?string $toUnit,
+        object $item,
+        ?array $unitNameById = null,
+    ): float {
+        $from = trim((string) $fromUnit);
+        $to = trim((string) $toUnit);
+        if ($qty == 0.0 || $from === '' || $to === '' || strcasecmp($from, $to) === 0) {
+            return $qty;
+        }
+
+        $fromSmall = self::qtyToSmall($qty, $from, $item, $unitNameById);
+        $toTier = self::detectUnitTier($item, $to, $unitNameById);
+        $smallConv = (float) ($item->small_conversion_qty ?? 1) ?: 1;
+        $mediumConv = (float) ($item->medium_conversion_qty ?? 1) ?: 1;
+
+        $converted = match ($toTier) {
+            'small' => $fromSmall,
+            'large' => $fromSmall / ($smallConv * $mediumConv),
+            default => $fromSmall / $smallConv,
+        };
+
+        return round($converted, 4);
+    }
+
+    /** @param  array<int,string>|null  $unitNameById */
+    private static function qtyToSmall(float $qty, string $unitName, object $item, ?array $unitNameById): float
+    {
+        $tier = self::detectUnitTier($item, $unitName, $unitNameById);
+        $smallConv = (float) ($item->small_conversion_qty ?? 1) ?: 1;
+        $mediumConv = (float) ($item->medium_conversion_qty ?? 1) ?: 1;
+
+        return match ($tier) {
+            'small' => $qty,
+            'large' => $qty * $smallConv * $mediumConv,
+            default => $qty * $smallConv,
+        };
     }
 
     /**
@@ -289,8 +329,8 @@ final class FloorOrderItemPriceResolver
         }
 
         $orderUnit = self::floorOrderUnitName($item, $unitNameById);
-        // RO Utama/Tambahan/Khusus: kunci ke unit pesanan standar (biasanya medium;
-        // Pack bila medium=Repack). Abaikan label unit client yang salah.
+        // RO Utama/Tambahan/Khusus: kunci ke unit pesanan standar (medium, termasuk Repack).
+        // Abaikan label unit client yang salah.
         $price = self::resolveFloorOrderUnitPrice($itemId, $regionId, $outletId, $item, $unitNameById);
         if ($price <= 0 && $clientPrice > 0) {
             $price = $clientPrice;

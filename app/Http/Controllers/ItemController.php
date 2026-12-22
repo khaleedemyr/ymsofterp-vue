@@ -59,7 +59,7 @@ class ItemController extends Controller
     }
 
     /**
-     * Unit label untuk autocomplete/schedule FO (Pack bila medium=Repack).
+     * Unit label untuk autocomplete/schedule FO (satuan medium, termasuk Repack).
      */
     private function floorOrderUnitLabelForItem($item): string
     {
@@ -2505,7 +2505,7 @@ class ItemController extends Controller
                 'unit_id' => $item->unit_id,
                 'unit_small' => $unit_small,
                 'unit_medium' => $unit_medium,
-                'unit_medium_name' => $foUnit, // Unit pesanan RO (Pack bila medium=Repack)
+                'unit_medium_name' => $foUnit, // Unit pesanan RO (medium, termasuk Repack)
                 'unit_large' => $unit_large,
                 'small_unit_id' => $item->small_unit_id,
                 'medium_unit_id' => $item->medium_unit_id,
