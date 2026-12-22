@@ -1,9 +1,9 @@
 <template>
   <AppLayout>
-    <div class="w-full py-8 px-4">
-      <div class="flex justify-between items-center mb-6">
-        <div class="flex items-center gap-4">
-          <h1 class="text-2xl font-bold text-gray-800 flex items-center gap-2">
+    <div class="w-full py-4 px-2 sm:py-8 sm:px-4">
+      <div class="flex flex-col gap-3 mb-6 lg:flex-row lg:justify-between lg:items-center">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+          <h1 class="text-xl sm:text-2xl font-bold text-gray-800 flex items-center gap-2">
             <i class="fa-solid fa-clipboard-check text-blue-500"></i> Buat Stock Opname Baru
           </h1>
           <div v-if="autosaveStatus !== 'idle'" class="flex items-center gap-2 text-sm">
@@ -28,7 +28,7 @@
             </span>
           </div>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <button
             type="button"
             @click="downloadTemplate"
@@ -52,7 +52,7 @@
         </div>
       </div>
 
-      <form @submit.prevent="submitForm" class="bg-white rounded-xl shadow-lg p-6">
+      <form @submit.prevent="submitForm" class="bg-white rounded-xl shadow-lg p-3 sm:p-6">
         <!-- Basic Information -->
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
           <div>
@@ -223,21 +223,21 @@
             Tidak ada produk yang cocok dengan "{{ itemSearch }}".
           </div>
 
-          <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 border border-gray-300">
+          <div v-if="!isCompactOpnameLayout" class="overflow-x-auto">
+            <table class="min-w-[96rem] divide-y divide-gray-200 border border-gray-300">
               <thead class="bg-gray-50">
                 <tr>
                   <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase w-48">Item</th>
                   <th class="px-3 py-3 text-right text-xs font-bold text-gray-700 uppercase w-44">
                     Last Stock<br/>(System)
                   </th>
-                  <th class="px-3 py-3 text-right text-xs font-bold text-gray-700 uppercase w-40">
+                  <th class="px-3 py-3 text-right text-xs font-bold text-gray-700 uppercase min-w-[13rem]">
                     Qty Physical<br/>Small
                   </th>
-                  <th class="px-3 py-3 text-right text-xs font-bold text-gray-700 uppercase w-40">
+                  <th class="px-3 py-3 text-right text-xs font-bold text-gray-700 uppercase min-w-[13rem]">
                     Qty Physical<br/>Medium
                   </th>
-                  <th class="px-3 py-3 text-right text-xs font-bold text-gray-700 uppercase w-40">
+                  <th class="px-3 py-3 text-right text-xs font-bold text-gray-700 uppercase min-w-[13rem]">
                     Qty Physical<br/>Large
                   </th>
                   <th class="px-3 py-3 text-right text-xs font-bold text-gray-700 uppercase w-32">Last Cost</th>
@@ -308,7 +308,7 @@
                         <div class="font-medium tabular-nums mt-0.5">{{ formatNumber(item.qty_system_medium) }} <span class="text-gray-500">{{ item.medium_unit_name || '' }}</span></div>
                         <div class="font-medium tabular-nums mt-0.5">{{ formatNumber(item.qty_system_large) }} <span class="text-gray-500">{{ item.large_unit_name || '' }}</span></div>
                       </td>
-                      <td class="px-3 py-3">
+                      <td class="px-3 py-3 min-w-[13rem]">
                         <div class="flex items-center gap-2">
                           <input
                             v-model.number="item.qty_physical_small"
@@ -316,13 +316,13 @@
                             inputmode="decimal"
                             :readonly="item.show_qty_parts"
                             @input="onQtyPhysicalChange(item, 'small')"
-                            class="w-full px-3 py-2 border border-gray-300 rounded-md text-right text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                            class="w-full min-w-[9rem] min-h-11 px-3 py-2.5 border border-gray-300 rounded-md text-right text-base font-semibold tabular-nums focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                             :class="{ 'bg-gray-100 cursor-not-allowed': item.show_qty_parts }"
                           />
                           <span class="text-xs text-gray-600 font-medium whitespace-nowrap">{{ item.small_unit_name || '-' }}</span>
                         </div>
                       </td>
-                      <td class="px-3 py-3">
+                      <td class="px-3 py-3 min-w-[13rem]">
                         <div class="flex items-center gap-2">
                           <input
                             v-model.number="item.qty_physical_medium"
@@ -330,13 +330,13 @@
                             inputmode="decimal"
                             :readonly="item.show_qty_parts"
                             @input="onQtyPhysicalChange(item, 'medium')"
-                            class="w-full px-3 py-2 border border-gray-300 rounded-md text-right text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                            class="w-full min-w-[9rem] min-h-11 px-3 py-2.5 border border-gray-300 rounded-md text-right text-base font-semibold tabular-nums focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                             :class="{ 'bg-gray-100 cursor-not-allowed': item.show_qty_parts }"
                           />
                           <span class="text-xs text-gray-600 font-medium whitespace-nowrap">{{ item.medium_unit_name || '-' }}</span>
                         </div>
                       </td>
-                      <td class="px-3 py-3">
+                      <td class="px-3 py-3 min-w-[13rem]">
                         <div class="flex items-center gap-2">
                           <input
                             v-model.number="item.qty_physical_large"
@@ -344,7 +344,7 @@
                             inputmode="decimal"
                             :readonly="item.show_qty_parts"
                             @input="onQtyPhysicalChange(item, 'large')"
-                            class="w-full px-3 py-2 border border-gray-300 rounded-md text-right text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                            class="w-full min-w-[9rem] min-h-11 px-3 py-2.5 border border-gray-300 rounded-md text-right text-base font-semibold tabular-nums focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                             :class="{ 'bg-gray-100 cursor-not-allowed': item.show_qty_parts }"
                           />
                           <span class="text-xs text-gray-600 font-medium whitespace-nowrap">{{ item.large_unit_name || '-' }}</span>
@@ -422,7 +422,7 @@
                                 inputmode="decimal"
                                 placeholder="Qty"
                                 @input="applyQtyPartsSum(item)"
-                                class="w-24 px-2 py-1.5 border border-indigo-200 rounded-md text-right text-sm focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400"
+                                class="w-28 min-h-11 px-2 py-2 border border-indigo-200 rounded-md text-right text-base font-semibold tabular-nums focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400"
                               />
                               <button
                                 type="button"
@@ -464,6 +464,201 @@
                 </tr>
               </tfoot>
             </table>
+          </div>
+
+          <!-- Kartu per item di layar kecil: kotak qty fisik lebar supaya angka kelihatan dan mudah diketik di HP. -->
+          <div v-if="isCompactOpnameLayout" class="space-y-3">
+            <template v-for="(category, categoryName) in groupedItems" :key="'m-' + categoryName">
+              <button
+                type="button"
+                class="w-full rounded-lg bg-blue-50 px-3 py-3 text-left hover:bg-blue-100 transition"
+                @click="toggleCategory(categoryName)"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <i
+                      :class="expandedCategories.has(categoryName) ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right'"
+                      class="text-blue-600"
+                    ></i>
+                    <span class="text-sm font-bold text-gray-800 truncate">{{ categoryName || 'Uncategorized' }}</span>
+                    <span class="text-xs text-gray-500 font-normal shrink-0">
+                      ({{ category.length }} item{{ category.length > 1 ? 's' : '' }})
+                    </span>
+                  </div>
+                </div>
+              </button>
+
+              <div v-show="expandedCategories.has(categoryName)" class="space-y-3">
+                <div
+                  v-for="item in category"
+                  :key="'m-item-' + item.inventory_item_id"
+                  class="rounded-xl border p-3"
+                  :class="hasDifference(item) ? 'border-amber-300 bg-yellow-50' : 'border-gray-200 bg-white'"
+                >
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="font-semibold text-gray-900 text-base leading-snug">{{ item.item_name }}</div>
+                    <button
+                      type="button"
+                      @click="toggleQtyParts(item)"
+                      class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-semibold border transition"
+                      :class="item.show_qty_parts
+                        ? 'bg-indigo-100 text-indigo-800 border-indigo-300'
+                        : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50'"
+                      title="Input qty dari beberapa lokasi, otomatis dijumlah"
+                    >
+                      <i class="fa-solid fa-layer-group"></i>
+                      Multi
+                    </button>
+                  </div>
+                  <div
+                    v-if="item.show_qty_parts && qtyPartsFilledCount(item) > 0"
+                    class="mt-1 text-xs text-indigo-700"
+                  >
+                    {{ qtyPartsFilledCount(item) }} lokasi → total {{ formatNumber(qtyPartsSum(item)) }} {{ unitLabel(item, item.qty_parts_unit || 'small') }}
+                  </div>
+
+                  <div class="mt-2 text-xs text-gray-600">
+                    System:
+                    {{ formatNumber(item.qty_system_small) }} {{ item.small_unit_name || '' }}
+                    · {{ formatNumber(item.qty_system_medium) }} {{ item.medium_unit_name || '' }}
+                    · {{ formatNumber(item.qty_system_large) }} {{ item.large_unit_name || '' }}
+                  </div>
+
+                  <div class="mt-3 space-y-2">
+                    <label class="block">
+                      <span class="text-xs font-semibold text-gray-600">Qty fisik {{ item.small_unit_name || 'Small' }}</span>
+                      <input
+                        v-model.number="item.qty_physical_small"
+                        type="text"
+                        inputmode="decimal"
+                        :readonly="item.show_qty_parts"
+                        @input="onQtyPhysicalChange(item, 'small')"
+                        class="mt-1 w-full min-h-12 px-3 py-3 border border-gray-300 rounded-lg text-right text-lg font-semibold tabular-nums focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                        :class="{ 'bg-gray-100 cursor-not-allowed': item.show_qty_parts }"
+                      />
+                    </label>
+                    <label class="block">
+                      <span class="text-xs font-semibold text-gray-600">Qty fisik {{ item.medium_unit_name || 'Medium' }}</span>
+                      <input
+                        v-model.number="item.qty_physical_medium"
+                        type="text"
+                        inputmode="decimal"
+                        :readonly="item.show_qty_parts"
+                        @input="onQtyPhysicalChange(item, 'medium')"
+                        class="mt-1 w-full min-h-12 px-3 py-3 border border-gray-300 rounded-lg text-right text-lg font-semibold tabular-nums focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                        :class="{ 'bg-gray-100 cursor-not-allowed': item.show_qty_parts }"
+                      />
+                    </label>
+                    <label class="block">
+                      <span class="text-xs font-semibold text-gray-600">Qty fisik {{ item.large_unit_name || 'Large' }}</span>
+                      <input
+                        v-model.number="item.qty_physical_large"
+                        type="text"
+                        inputmode="decimal"
+                        :readonly="item.show_qty_parts"
+                        @input="onQtyPhysicalChange(item, 'large')"
+                        class="mt-1 w-full min-h-12 px-3 py-3 border border-gray-300 rounded-lg text-right text-lg font-semibold tabular-nums focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                        :class="{ 'bg-gray-100 cursor-not-allowed': item.show_qty_parts }"
+                      />
+                    </label>
+                  </div>
+
+                  <div
+                    v-if="item.show_qty_parts"
+                    class="mt-3 rounded-lg border border-indigo-200 bg-indigo-50/70 p-3"
+                  >
+                    <div class="flex flex-wrap items-center gap-2 mb-3">
+                      <span class="text-xs font-bold text-indigo-800 uppercase">Qty per lokasi</span>
+                      <label class="text-xs text-gray-600 flex items-center gap-1">
+                        Satuan
+                        <select
+                          v-model="item.qty_parts_unit"
+                          @change="applyQtyPartsSum(item)"
+                          class="ml-1 px-2 py-2 border border-gray-300 rounded text-sm"
+                        >
+                          <option value="small">{{ item.small_unit_name || 'Small' }}</option>
+                          <option value="medium">{{ item.medium_unit_name || 'Medium' }}</option>
+                          <option value="large">{{ item.large_unit_name || 'Large' }}</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div class="space-y-2">
+                      <div
+                        v-for="(part, partIndex) in item.qty_parts"
+                        :key="'m-part-' + partIndex"
+                        class="flex items-center gap-2"
+                      >
+                        <span class="text-xs text-gray-500 w-6 text-right">{{ partIndex + 1 }}.</span>
+                        <input
+                          v-model.number="part.qty"
+                          type="text"
+                          inputmode="decimal"
+                          placeholder="Qty"
+                          @input="applyQtyPartsSum(item)"
+                          class="flex-1 min-h-12 px-3 py-2 border border-indigo-200 rounded-lg text-right text-lg font-semibold tabular-nums focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400"
+                        />
+                        <button
+                          type="button"
+                          @click="removeQtyPart(item, partIndex)"
+                          class="px-2 py-2 text-red-500 hover:text-red-700"
+                          title="Hapus"
+                        >
+                          <i class="fa-solid fa-xmark"></i>
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        @click="addQtyPart(item)"
+                        class="inline-flex items-center gap-1 px-3 py-2 rounded-md text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700"
+                      >
+                        <i class="fa-solid fa-plus"></i>
+                        Tambah lokasi
+                      </button>
+                    </div>
+                    <div class="mt-2 text-sm font-semibold text-indigo-900">
+                      Total: {{ formatNumber(qtyPartsSum(item)) }}
+                      {{ unitLabel(item, item.qty_parts_unit || 'small') }}
+                    </div>
+                  </div>
+
+                  <div class="mt-3 flex items-center justify-between gap-2 text-sm text-gray-700">
+                    <span>Last cost {{ formatCurrency(item.mac) }}</span>
+                    <span class="font-semibold">{{ formatNumber(getSubtotal(item)) }}</span>
+                  </div>
+
+                  <div v-if="hasDifference(item)" class="mt-3 space-y-2">
+                    <div class="flex flex-wrap justify-end gap-1">
+                      <span
+                        v-for="(diff, diffIdx) in getDifferenceArray(item)"
+                        :key="'m-diff-' + diffIdx"
+                        :class="getDifferenceClass(item)"
+                        class="px-2 py-1 rounded text-xs font-semibold whitespace-nowrap tabular-nums"
+                      >
+                        {{ diff }}
+                      </span>
+                      <span
+                        :class="getDifferenceClass(item)"
+                        class="px-2 py-1 rounded text-xs font-bold whitespace-nowrap tabular-nums"
+                      >
+                        {{ formatSelisihNilai(item) }}
+                      </span>
+                    </div>
+                    <input
+                      v-model="item.reason"
+                      type="text"
+                      placeholder="Alasan selisih..."
+                      @input="triggerAutosave"
+                      class="w-full min-h-11 px-3 py-2.5 border border-gray-300 rounded-lg text-base focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    />
+                  </div>
+                </div>
+              </div>
+            </template>
+
+            <div class="rounded-lg bg-gray-100 px-3 py-3 flex items-center justify-between">
+              <span class="font-bold text-gray-900">GRAND TOTAL</span>
+              <span class="font-bold text-gray-900 text-lg">{{ formatNumber(grandTotal) }}</span>
+            </div>
           </div>
         </div>
 
@@ -546,7 +741,7 @@
 import AppLayout from '@/Layouts/AppLayout.vue';
 import Modal from '@/Components/Modal.vue';
 import { Link, router, useForm } from '@inertiajs/vue3';
-import { ref, computed, watch, nextTick } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import axios from 'axios';
 import { todayYmdJakarta } from '@/utils/dateOnly';
 
@@ -557,6 +752,22 @@ const props = defineProps({
   selectedOutletId: [String, Number],
   selectedWarehouseOutletId: [String, Number],
   user_outlet_id: [String, Number],
+});
+
+// Di bawah 1024px daftar item memakai kartu, supaya kotak qty fisik tetap lebar di HP.
+const isCompactOpnameLayout = ref(typeof window !== 'undefined' && window.innerWidth < 1024);
+
+function syncCompactOpnameLayout() {
+  isCompactOpnameLayout.value = window.innerWidth < 1024;
+}
+
+onMounted(() => {
+  syncCompactOpnameLayout();
+  window.addEventListener('resize', syncCompactOpnameLayout);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('resize', syncCompactOpnameLayout);
 });
 
 // Auto-set outlet_id if user is not superadmin

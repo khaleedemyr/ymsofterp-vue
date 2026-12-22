@@ -13,6 +13,19 @@
         </Link>
       </div>
 
+      <div
+        v-if="stockOpname.status === 'REJECTED'"
+        class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+      >
+        Dokumen ini ditolak. Qty fisik masih tersimpan. Klik <strong>Edit</strong> untuk memperbaiki, lalu <strong>Kirim Approval Ulang</strong>. Tidak perlu membuat stock opname baru.
+      </div>
+      <div
+        v-else-if="stockOpname.status === 'SUBMITTED'"
+        class="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+      >
+        Dokumen ini sudah submitted dan masih bisa diedit. Jika diedit, approval yang sedang berjalan ditarik dan status kembali ke draft. Setelah dikoreksi, kirim approval lagi.
+      </div>
+
       <!-- Header Info -->
       <div class="bg-white rounded-xl shadow-lg p-6 mb-6">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -54,8 +67,11 @@
 
           <!-- Actions -->
           <div class="flex flex-col gap-3">
-            <div v-if="stockOpname.status === 'DRAFT'" class="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+            <div v-if="stockOpname.status === 'DRAFT' || stockOpname.status === 'REJECTED'" class="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
               <h4 class="font-semibold text-yellow-800 mb-2">Aksi Tersedia</h4>
+              <p v-if="stockOpname.status === 'REJECTED'" class="text-sm text-yellow-800 mb-3">
+                Dokumen ditolak. Qty fisik masih tersimpan, jadi bisa diedit lalu dikirim approval ulang tanpa input dari awal.
+              </p>
               <div class="flex flex-col gap-2">
                 <Link
                   :href="route('stock-opnames.edit', stockOpname.id)"
@@ -69,7 +85,7 @@
                   class="w-full px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
                   :title="(!stockOpname.approvers || stockOpname.approvers.length === 0) ? 'Tambahkan approvers di form edit terlebih dahulu' : 'Submit untuk Approval'"
                 >
-                  Submit untuk Approval
+                  {{ stockOpname.status === 'REJECTED' ? 'Kirim Approval Ulang' : 'Submit untuk Approval' }}
                 </button>
                 <button
                   @click="showSubmitModal = true"
@@ -78,12 +94,27 @@
                   <i class="fa-solid fa-user-plus mr-2"></i> Submit dengan Approvers Baru
                 </button>
                 <button
+                  v-if="stockOpname.status === 'DRAFT'"
                   @click="deleteStockOpname"
                   class="w-full px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 font-semibold"
                 >
                   <i class="fa-solid fa-trash mr-2"></i> Delete
                 </button>
               </div>
+            </div>
+
+            <div v-if="stockOpname.status === 'SUBMITTED'" class="bg-amber-50 border border-amber-200 rounded-lg p-4">
+              <h4 class="font-semibold text-amber-800 mb-2">Masih bisa dikoreksi</h4>
+              <p class="text-sm text-amber-800 mb-3">
+                Edit akan menarik approval yang sedang berjalan dan mengembalikan dokumen ke draft. Setelah dikoreksi, kirim approval lagi.
+              </p>
+              <button
+                type="button"
+                @click="editSubmittedStockOpname"
+                class="w-full px-4 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 font-semibold"
+              >
+                <i class="fa-solid fa-edit mr-2"></i> Edit
+              </button>
             </div>
 
             <div v-if="canApprove && stockOpname.status === 'SUBMITTED'" class="bg-green-50 border border-green-200 rounded-lg p-4">
@@ -576,6 +607,14 @@ async function voidStockOpname() {
     });
     router.reload();
   }
+}
+
+// Submitted ditarik ke draft dulu supaya approver tidak menyetujui data yang sedang diubah.
+function editSubmittedStockOpname() {
+  if (!confirm('Stock opname sudah submitted. Edit akan menarik approval dan mengembalikan ke draft. Lanjutkan?')) {
+    return;
+  }
+  router.visit(route('stock-opnames.edit', props.stockOpname.id));
 }
 
 async function submitForApprovalDirect() {

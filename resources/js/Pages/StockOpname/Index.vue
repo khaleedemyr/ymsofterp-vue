@@ -21,6 +21,12 @@
         </div>
       </div>
 
+      <div class="mb-6 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+        <p class="font-semibold mb-1">Keterangan edit</p>
+        <p><strong>Submitted:</strong> masih bisa diedit. Approval yang sedang berjalan ditarik dulu, status kembali ke draft, lalu kirim approval lagi setelah dikoreksi.</p>
+        <p class="mt-1"><strong>Rejected:</strong> qty fisik tetap tersimpan. Edit dokumen yang sama, lalu kirim approval ulang. Tidak perlu input dari awal.</p>
+      </div>
+
       <!-- Filters -->
       <div class="bg-white rounded-xl shadow-lg p-6 mb-6">
         <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
@@ -168,15 +174,20 @@
                       <i class="fa-solid fa-file-excel mr-1.5"></i>
                       Excel
                     </a>
-                    <Link
-                      v-if="opname.status === 'DRAFT'"
-                      :href="route('stock-opnames.edit', opname.id)"
+                    <button
+                      v-if="canEditOpname(opname.status)"
+                      type="button"
+                      @click="editStockOpname(opname)"
                       class="inline-flex items-center px-3 py-1.5 bg-green-500 text-white text-xs font-semibold rounded-lg hover:bg-green-600 transition-colors shadow-sm"
-                      title="Edit"
+                      :title="opname.status === 'SUBMITTED'
+                        ? 'Edit: approval ditarik dan dokumen kembali ke draft'
+                        : (opname.status === 'REJECTED'
+                          ? 'Edit dokumen yang ditolak, qty fisik tetap tersimpan'
+                          : 'Edit')"
                     >
                       <i class="fa-solid fa-edit mr-1.5"></i>
                       Edit
-                    </Link>
+                    </button>
                     <button
                       v-if="opname.status === 'DRAFT' && props.canDelete"
                       @click="deleteStockOpname(opname.id)"
@@ -255,6 +266,20 @@ function applyFilters() {
     preserveState: true,
     preserveScroll: true,
   });
+}
+
+function canEditOpname(status) {
+  return status === 'DRAFT' || status === 'SUBMITTED' || status === 'REJECTED';
+}
+
+// Submitted harus dikonfirmasi karena edit menarik approval yang sedang berjalan.
+function editStockOpname(opname) {
+  if (opname.status === 'SUBMITTED') {
+    if (!confirm('Stock opname sudah submitted. Edit akan menarik approval dan mengembalikan ke draft. Lanjutkan?')) {
+      return;
+    }
+  }
+  router.visit(route('stock-opnames.edit', opname.id));
 }
 
 function formatDate(date) {

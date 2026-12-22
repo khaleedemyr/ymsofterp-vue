@@ -123,14 +123,17 @@ class StockOpname extends Model
         return $this->status === 'VOIDED';
     }
 
+    // Draft, submitted, dan rejected masih boleh dibuka untuk dikoreksi.
+    // Approved/completed/voided sudah mengunci angka opname.
     public function canBeEdited()
     {
-        return $this->status === 'DRAFT';
+        return in_array($this->status, ['DRAFT', 'SUBMITTED', 'REJECTED'], true);
     }
 
+    // Setelah ditolak, dokumen yang sama bisa dikirim approval lagi tanpa buat baru.
     public function canBeSubmitted()
     {
-        return $this->status === 'DRAFT' && $this->items()->count() > 0;
+        return in_array($this->status, ['DRAFT', 'REJECTED'], true) && $this->items()->count() > 0;
     }
 
     public function canBeProcessed()

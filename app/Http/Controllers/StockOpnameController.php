@@ -542,6 +542,9 @@ class StockOpnameController extends Controller
             $canApprove = true;
         }
 
+        // Approval hanya berlaku selama dokumen masih submitted.
+        $canApprove = $canApprove && $stockOpname->status === 'SUBMITTED';
+
         // Semua baris di outlet_stock_opname_items ditampilkan di detail (termasuk qty fisik = sistem).
         // Filter "hanya selisih" sebelumnya membuat jumlah item di UI tidak sesuai data tersimpan / laporan.
 
@@ -620,7 +623,7 @@ class StockOpnameController extends Controller
     /**
      * Show the form for editing the specified stock opname
      */
-    public function edit($id)
+    public function edit(Request $request, $id)
     {
         $stockOpname = StockOpname::with([
             'outlet',
@@ -635,10 +638,17 @@ class StockOpnameController extends Controller
             abort(403, 'Anda tidak memiliki akses untuk stock opname ini.');
         }
 
-        // Only allow editing if status is DRAFT
-        if ($stockOpname->status !== 'DRAFT') {
+        // Draft, submitted, dan rejected masih bisa dikoreksi. Submitted ditarik dulu ke draft.
+        if (!$stockOpname->canBeEdited()) {
             return redirect()->route('stock-opnames.show', $stockOpname->id)
-                           ->with('error', 'Stock opname hanya dapat diedit jika status masih DRAFT.');
+                           ->with('error', 'Stock opname hanya dapat diedit jika status DRAFT, SUBMITTED, atau REJECTED.');
+        }
+
+        $reopenedFromSubmitted = false;
+        if ($stockOpname->status === 'SUBMITTED') {
+            $this->reopenSubmittedStockOpname($stockOpname, $request);
+            $stockOpname->refresh();
+            $reopenedFromSubmitted = true;
         }
 
         // Get outlets
@@ -707,6 +717,7 @@ class StockOpnameController extends Controller
             'items' => $items,
             'approvers' => $approvers,
             'user_outlet_id' => $user->id_outlet ?? null,
+            'reopenedFromSubmitted' => $reopenedFromSubmitted,
         ]);
     }
 
@@ -736,12 +747,17 @@ class StockOpnameController extends Controller
             return back()->withErrors(['error' => 'Anda tidak memiliki akses untuk stock opname ini.']);
         }
 
-        // Only allow editing if status is DRAFT
-        if ($stockOpname->status !== 'DRAFT') {
+        // Submitted ditarik ke draft dulu. Rejected tetap rejected sampai dikirim ulang.
+        if (!$stockOpname->canBeEdited()) {
             return $this->draftInvalidResponse(
                 $request,
-                'Draft sudah tidak bisa diedit (status: '.$stockOpname->status.'). Akan dibuat draft baru.'
+                'Stock opname tidak bisa diedit (status: '.$stockOpname->status.').'
             );
+        }
+
+        if ($stockOpname->status === 'SUBMITTED') {
+            $this->reopenSubmittedStockOpname($stockOpname, $request);
+            $stockOpname->refresh();
         }
 
         $oldData = $stockOpname->load('items')->toArray();
@@ -792,12 +808,12 @@ class StockOpnameController extends Controller
         try {
             DB::beginTransaction();
 
-            // Update stock opname header (keep DRAFT status)
+            // Rejected tetap REJECTED sampai dikirim approval ulang. Selain itu simpan sebagai DRAFT.
             $stockOpname->update([
                 'outlet_id' => $validated['outlet_id'],
                 'warehouse_outlet_id' => $validated['warehouse_outlet_id'],
                 'opname_date' => $validated['opname_date'],
-                'status' => 'DRAFT',
+                'status' => $stockOpname->status === 'REJECTED' ? 'REJECTED' : 'DRAFT',
                 'notes' => $validated['notes'] ?? null,
             ]);
 
@@ -924,8 +940,8 @@ class StockOpnameController extends Controller
                 StockOpnameItem::insert($itemsToInsert);
             }
 
-            // Save approvers if provided (only if status is still DRAFT)
-            if ($stockOpname->status === 'DRAFT' && isset($validated['approvers']) && is_array($validated['approvers']) && count($validated['approvers']) > 0) {
+            // Approver boleh diubah selama dokumen masih draft atau baru ditolak.
+            if (in_array($stockOpname->status, ['DRAFT', 'REJECTED'], true) && isset($validated['approvers']) && is_array($validated['approvers']) && count($validated['approvers']) > 0) {
                 // Delete existing approval flows if any
                 $stockOpname->approvalFlows()->delete();
 
@@ -1108,7 +1124,7 @@ class StockOpnameController extends Controller
         }
 
         if (!$stockOpname->canBeSubmitted()) {
-            return back()->withErrors(['error' => 'Stock opname tidak dapat di-submit. Pastikan status adalah DRAFT dan ada items.']);
+            return back()->withErrors(['error' => 'Stock opname tidak dapat di-submit. Pastikan status DRAFT atau REJECTED dan ada items.']);
         }
 
         $validated = $request->validate([
@@ -1185,6 +1201,10 @@ class StockOpnameController extends Controller
                 ->where('status', 'PENDING')
                 ->orderBy('approval_level')
                 ->first();
+        }
+
+        if ($stockOpname->status !== 'SUBMITTED') {
+            return back()->withErrors(['error' => 'Stock opname tidak sedang menunggu approval.']);
         }
 
         if (!$pendingFlow) {
@@ -1537,6 +1557,8 @@ class StockOpnameController extends Controller
             $canApprove = true;
         }
 
+        $canApprove = $canApprove && $stockOpname->status === 'SUBMITTED';
+
         $usersQuery = DB::table('users')
             ->leftJoin('tbl_data_jabatan', 'users.id_jabatan', '=', 'tbl_data_jabatan.id_jabatan')
             ->where('users.status', 'active')
@@ -1705,8 +1727,13 @@ class StockOpnameController extends Controller
         if ($user->id_outlet != 1 && $user->id_outlet != $stockOpname->outlet_id) {
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
-        if ($stockOpname->status !== 'DRAFT') {
-            return response()->json(['success' => false, 'message' => 'Hanya dapat edit jika status DRAFT'], 422);
+        if (!$stockOpname->canBeEdited()) {
+            return response()->json(['success' => false, 'message' => 'Hanya dapat edit jika status DRAFT, SUBMITTED, atau REJECTED'], 422);
+        }
+
+        if ($stockOpname->status === 'SUBMITTED') {
+            $this->reopenSubmittedStockOpname($stockOpname, $request);
+            $stockOpname->refresh();
         }
 
         $validated = $request->validate([
@@ -1734,6 +1761,7 @@ class StockOpnameController extends Controller
                 'outlet_id' => $validated['outlet_id'],
                 'warehouse_outlet_id' => $validated['warehouse_outlet_id'],
                 'opname_date' => $validated['opname_date'],
+                'status' => $stockOpname->status === 'REJECTED' ? 'REJECTED' : 'DRAFT',
                 'notes' => $validated['notes'] ?? null,
             ]);
 
@@ -1841,7 +1869,7 @@ class StockOpnameController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
         if (!$stockOpname->canBeSubmitted()) {
-            return response()->json(['success' => false, 'message' => 'Pastikan status DRAFT dan ada items'], 422);
+            return response()->json(['success' => false, 'message' => 'Pastikan status DRAFT atau REJECTED dan ada items'], 422);
         }
         $validated = $request->validate([
             'approvers' => 'required|array|min:1',
@@ -1882,6 +1910,9 @@ class StockOpnameController extends Controller
         $pendingFlow = $stockOpname->approvalFlows()->where('status', 'PENDING')->where('approver_id', $user->id)->orderBy('approval_level')->first();
         if (!$pendingFlow && $user->id_role === '5af56935b011a') {
             $pendingFlow = $stockOpname->approvalFlows()->where('status', 'PENDING')->orderBy('approval_level')->first();
+        }
+        if ($stockOpname->status !== 'SUBMITTED') {
+            return response()->json(['success' => false, 'message' => 'Stock opname tidak sedang menunggu approval'], 422);
         }
         if (!$pendingFlow) {
             return response()->json(['success' => false, 'message' => 'Anda tidak memiliki approval yang pending'], 403);
@@ -2006,6 +2037,36 @@ class StockOpnameController extends Controller
         }
 
         return round($value, 2);
+    }
+
+    /**
+     * Tarik stock opname yang sudah submitted kembali ke draft.
+     * Approval yang sedang berjalan direset supaya koreksi tidak bentrok dengan keputusan approver.
+     */
+    private function reopenSubmittedStockOpname(StockOpname $stockOpname, Request $request): void
+    {
+        if ($stockOpname->status !== 'SUBMITTED') {
+            return;
+        }
+
+        $oldData = $stockOpname->toArray();
+
+        $stockOpname->update(['status' => 'DRAFT']);
+        $stockOpname->approvalFlows()->update([
+            'status' => 'PENDING',
+            'approved_at' => null,
+            'rejected_at' => null,
+            'comments' => null,
+        ]);
+
+        $this->writeActivityLog(
+            $request,
+            'stock_opname',
+            'reopen',
+            'Tarik Stock Opname submitted untuk diedit: ' . $stockOpname->opname_number,
+            $oldData,
+            $stockOpname->fresh()->toArray()
+        );
     }
 
     private function draftInvalidResponse(Request $request, string $message)

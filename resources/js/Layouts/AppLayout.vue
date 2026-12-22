@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { Link, usePage } from '@inertiajs/vue3';
 import { useI18n } from 'vue-i18n';
 import axios from 'axios';
@@ -17,6 +17,20 @@ import { provideLoading } from '@/Composables/useLoading';
 provideLoading();
 
 const sidebarOpen = ref(true);
+// Di HP sidebar menutupi form. Mode ini membuat menu jadi overlay dan konten memakai lebar penuh.
+const isMobileLayout = ref(typeof window !== 'undefined' && window.innerWidth < 768);
+
+if (typeof window !== 'undefined' && window.innerWidth < 768) {
+    sidebarOpen.value = false;
+}
+
+function syncMobileLayout() {
+    const mobile = window.innerWidth < 768;
+    if (mobile && !isMobileLayout.value) {
+        sidebarOpen.value = false;
+    }
+    isMobileLayout.value = mobile;
+}
 const menuSearchQuery = ref('');
 const menuSearchInputRef = ref(null);
 const showLang = ref(false);
@@ -24,6 +38,13 @@ const { locale, t } = useI18n();
 let notificationPollInterval = null;
 
 const page = usePage();
+
+watch(() => page.url, () => {
+    if (isMobileLayout.value) {
+        sidebarOpen.value = false;
+    }
+});
+
 // Harus computed agar ikut refresh setelah login / perubahan role (Inertia layout persist)
 const allowedMenus = computed(() => {
     const raw = page.props.allowedMenus ?? [];
@@ -1024,6 +1045,9 @@ function handleNotifClick(notif) {
 
 // Fetch notifications on mount and every 120 seconds to reduce server load
 onMounted(async () => {
+    syncMobileLayout();
+    window.addEventListener('resize', syncMobileLayout);
+
     const savedLang = localStorage.getItem('currentLang');
     if (savedLang && (savedLang === 'id' || savedLang === 'en')) {
         currentLang.value = savedLang;
@@ -1062,6 +1086,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+    window.removeEventListener('resize', syncMobileLayout);
     if (notificationPollInterval) {
         clearInterval(notificationPollInterval);
         notificationPollInterval = null;
@@ -1221,7 +1246,7 @@ function formatCurrency(amount) {
     <audio ref="notificationSound" src="/sounds/aya_gawean_anyar_ringtone.mp3" preload="auto"></audio>
     
     <!-- Sidebar -->
-    <aside v-if="!isExternalUser" :class="['transition-all duration-300 flex flex-col fixed z-30 h-full bg-white shadow-xl border-r border-gray-200', sidebarOpen ? 'w-72' : 'w-20']">
+    <aside v-if="!isExternalUser" :class="['transition-all duration-300 flex flex-col fixed z-30 h-full bg-white shadow-xl border-r border-gray-200', isMobileLayout ? (sidebarOpen ? 'w-72 translate-x-0' : 'w-72 -translate-x-full') : (sidebarOpen ? 'w-72' : 'w-20')]">
         <!-- Sidebar Header -->
         <div class="flex items-center justify-between h-20 px-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white">
             <div class="flex items-center gap-3 flex-1 min-w-0">
@@ -1311,10 +1336,15 @@ function formatCurrency(amount) {
             </div>
         </nav>
     </aside>
+    <div
+        v-if="!isExternalUser && isMobileLayout && sidebarOpen"
+        class="fixed inset-0 z-20 bg-black/40"
+        @click="sidebarOpen = false"
+    ></div>
     <!-- Main Content -->
-    <div :class="['flex-1 flex flex-col min-h-screen transition-all duration-300', isExternalUser ? 'ml-0' : (sidebarOpen ? 'ml-72' : 'ml-20')]">
+    <div :class="['flex-1 flex flex-col min-h-screen transition-all duration-300', isExternalUser || isMobileLayout ? 'ml-0' : (sidebarOpen ? 'ml-72' : 'ml-20')]">
         <!-- Navbar -->
-        <header class="h-16 bg-white/95 backdrop-blur-md border-b border-gray-200/50 flex items-center px-6 justify-between shadow-sm navbar-modern sticky top-0 z-20">
+        <header class="h-16 bg-white/95 backdrop-blur-md border-b border-gray-200/50 flex items-center px-3 sm:px-6 justify-between shadow-sm navbar-modern sticky top-0 z-20">
             <div class="flex items-center gap-4">
                 <button v-if="!isExternalUser" @click="toggleSidebar" class="md:hidden text-gray-600 hover:text-blue-600 focus:outline-none p-2 rounded-lg hover:bg-gray-100 transition-all duration-200">
                     <i class="fas fa-bars text-lg"></i>
