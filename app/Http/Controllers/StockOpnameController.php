@@ -88,6 +88,12 @@ class StockOpnameController extends Controller
         $qtyPhysicalMedium = $hasMedium ? (float) $itemData['qty_physical_medium'] : 0.0;
         $qtyPhysicalLarge = $hasLarge ? (float) $itemData['qty_physical_large'] : 0.0;
 
+        // Gram fisik yang sama dengan system tidak boleh menghasilkan selisih pack akibat pembulatan konversi.
+        if ($hasSmall && abs($qtyPhysicalSmall - $qtySystemSmall) < 0.0001) {
+            $qtyPhysicalMedium = $qtySystemMedium;
+            $qtyPhysicalLarge = $qtySystemLarge;
+        }
+
         return [
             'qty_physical_small' => $qtyPhysicalSmall,
             'qty_physical_medium' => $qtyPhysicalMedium,
@@ -2293,6 +2299,11 @@ class StockOpnameController extends Controller
                 $qtySystemMedium = (float) ($r['qty_system_medium'] ?? 0);
                 $qtySystemLarge = (float) ($r['qty_system_large'] ?? 0);
                 $mac = (float) ($r['mac'] ?? 0);
+                // Gram yang sama dengan system tidak dihitung selisih pack akibat pembulatan konversi.
+                if (abs($qtyPhysicalSmall - $qtySystemSmall) < 0.0001) {
+                    $qtyPhysicalMedium = $qtySystemMedium;
+                    $qtyPhysicalLarge = $qtySystemLarge;
+                }
                 $qtyDiffSmall = $qtyPhysicalSmall - $qtySystemSmall;
                 $qtyDiffMedium = $qtyPhysicalMedium - $qtySystemMedium;
                 $qtyDiffLarge = $qtyPhysicalLarge - $qtySystemLarge;
@@ -2693,7 +2704,8 @@ class StockOpnameController extends Controller
         $qtyDiffMedium = $physicalMedium - $liveQtyMedium;
         $qtyDiffLarge = $physicalLarge - $liveQtyLarge;
 
-        if (abs($qtyDiffSmall) < 0.0001 && abs($qtyDiffMedium) < 0.0001 && abs($qtyDiffLarge) < 0.0001) {
+        // Satuan terkecil yang sama berarti stok tidak berubah. Selisih pack dari pembulatan tidak boleh menulis ulang qty medium/large.
+        if (abs($qtyDiffSmall) < 0.0001) {
             return;
         }
 

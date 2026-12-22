@@ -473,6 +473,10 @@ function getFlowStatusClass(status) {
 }
 
 function hasDifference(item) {
+  // Gram yang sama tidak dianggap selisih, meskipun pack berbeda karena pembulatan konversi.
+  if (item.qty_physical_small !== null && item.qty_physical_small !== undefined && item.qty_physical_small !== '') {
+    return Math.abs(Number(item.qty_diff_small) || 0) >= 0.005;
+  }
   return item.qty_diff_small !== 0 || item.qty_diff_medium !== 0 || item.qty_diff_large !== 0;
 }
 

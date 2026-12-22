@@ -1139,7 +1139,7 @@ function applyQtyPartsSum(item) {
   if (qtyPartsFilledCount(item) === 0) {
     return;
   }
-  item[`qty_physical_${unit}`] = Math.round(qtyPartsSum(item) * 100) / 100;
+  item[`qty_physical_${unit}`] = Math.round(qtyPartsSum(item) * 10000) / 10000;
   onQtyPhysicalChange(item, unit);
 }
 
@@ -1261,6 +1261,7 @@ function restoreLocalDraftOntoItems() {
         item.qty_parts_unit = saved.qty_parts_unit || 'small';
         item.show_qty_parts = !!saved.show_qty_parts;
       }
+      alignDerivedQtyWhenSmallMatches(item);
     });
   } finally {
     restoringDraft.value = false;
@@ -1429,19 +1430,34 @@ function onQtyPhysicalChange(item, changedUnit) {
     }
   }
 
-  // Round to 2 decimal places
+  // Stok disimpan 4 desimal. Pembulatan 2 desimal membuat pack 5,988 menjadi 5,99.
   if (item.qty_physical_small !== null) {
-    item.qty_physical_small = Math.round(item.qty_physical_small * 100) / 100;
+    item.qty_physical_small = Math.round(item.qty_physical_small * 10000) / 10000;
   }
   if (item.qty_physical_medium !== null) {
-    item.qty_physical_medium = Math.round(item.qty_physical_medium * 100) / 100;
+    item.qty_physical_medium = Math.round(item.qty_physical_medium * 10000) / 10000;
   }
   if (item.qty_physical_large !== null) {
-    item.qty_physical_large = Math.round(item.qty_physical_large * 100) / 100;
+    item.qty_physical_large = Math.round(item.qty_physical_large * 10000) / 10000;
   }
 
+  alignDerivedQtyWhenSmallMatches(item);
   calculateDifference(item);
   triggerAutosave();
+}
+
+// Qty pack di stok bisa tidak persis gram dibagi konversi. Kalau gram fisik sama dengan system, pack ikut angka system.
+function alignDerivedQtyWhenSmallMatches(item) {
+  if (item.qty_physical_small === null || item.qty_physical_small === undefined || item.qty_physical_small === '') {
+    return;
+  }
+  const physicalSmall = parseFloat(item.qty_physical_small) || 0;
+  const systemSmall = parseFloat(item.qty_system_small) || 0;
+  if (Math.abs(physicalSmall - systemSmall) >= 0.005) {
+    return;
+  }
+  item.qty_physical_medium = parseFloat(item.qty_system_medium) || 0;
+  item.qty_physical_large = parseFloat(item.qty_system_large) || 0;
 }
 
 function calculateDifference(item) {
@@ -1466,6 +1482,10 @@ function hasMeaningfulDiff(value) {
 }
 
 function hasDifference(item) {
+  // Selisih opname mengikuti satuan terkecil. Pack/large hanya tampilan konversi dan bisa beda karena pembulatan stok.
+  if (item.qty_physical_small !== null && item.qty_physical_small !== undefined && item.qty_physical_small !== '') {
+    return hasMeaningfulDiff(getDiffSmall(item));
+  }
   return hasMeaningfulDiff(getDiffSmall(item))
     || hasMeaningfulDiff(getDiffMedium(item))
     || hasMeaningfulDiff(getDiffLarge(item));
