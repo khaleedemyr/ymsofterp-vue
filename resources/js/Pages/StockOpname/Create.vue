@@ -272,6 +272,12 @@
                           <span class="text-xs text-gray-500 font-normal">
                             ({{ category.length }} item{{ category.length > 1 ? 's' : '' }})
                           </span>
+                          <span
+                            v-if="countCategorySelisih(category) > 0"
+                            class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800"
+                          >
+                            {{ countCategorySelisih(category) }} selisih
+                          </span>
                         </div>
                         <div class="text-xs text-gray-600">
                           <i class="fa-solid fa-chevron-down" v-if="expandedCategories.has(categoryName)"></i>
@@ -483,7 +489,7 @@
                 @click="toggleCategory(categoryName)"
               >
                 <div class="flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-2 min-w-0">
+                  <div class="flex flex-wrap items-center gap-2 min-w-0">
                     <i
                       :class="expandedCategories.has(categoryName) ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right'"
                       class="text-blue-600"
@@ -491,6 +497,12 @@
                     <span class="text-sm font-bold text-gray-800 truncate">{{ categoryName || 'Uncategorized' }}</span>
                     <span class="text-xs text-gray-500 font-normal shrink-0">
                       ({{ category.length }} item{{ category.length > 1 ? 's' : '' }})
+                    </span>
+                    <span
+                      v-if="countCategorySelisih(category) > 0"
+                      class="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800"
+                    >
+                      {{ countCategorySelisih(category) }} selisih
                     </span>
                   </div>
                 </div>
@@ -1457,6 +1469,11 @@ function hasDifference(item) {
   return hasMeaningfulDiff(getDiffSmall(item))
     || hasMeaningfulDiff(getDiffMedium(item))
     || hasMeaningfulDiff(getDiffLarge(item));
+}
+
+// Jumlah item di kategori yang qty fisiknya sudah diisi dan berbeda dari qty system.
+function countCategorySelisih(categoryItems) {
+  return categoryItems.filter((item) => hasDifference(item)).length;
 }
 
 function getDifferenceArray(item) {
