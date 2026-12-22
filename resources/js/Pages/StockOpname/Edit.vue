@@ -188,27 +188,35 @@
 
         <!-- Items Table -->
         <div v-if="form.items.length > 0" class="mb-6">
-          <div class="sticky top-16 z-10 -mx-1 mb-4 flex flex-col gap-3 rounded-lg border border-gray-200 bg-white/95 px-3 py-3 shadow-sm backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
-            <h3 class="text-lg font-semibold text-gray-800">
-              Items ({{ filteredItems.length }}<span v-if="itemSearch.trim()" class="text-gray-500 font-normal"> / {{ form.items.length }}</span>)
-            </h3>
-            <div class="relative w-full sm:max-w-sm">
-              <i class="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
-              <input
-                v-model="itemSearch"
-                type="text"
-                placeholder="Cari produk atau kategori..."
-                class="w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-9 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
-              />
-              <button
-                v-if="itemSearch"
-                type="button"
-                class="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                @click="itemSearch = ''"
-              >
-                <i class="fa-solid fa-times"></i>
-              </button>
+          <div ref="itemSearchAnchorRef" class="mb-4">
+            <div
+              ref="itemSearchBarRef"
+              class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white/95 px-3 py-3 shadow-sm backdrop-blur-md sm:flex-row sm:items-center sm:justify-between"
+              :class="itemSearchPinned ? 'fixed z-[15]' : ''"
+              :style="itemSearchPinned ? itemSearchPinStyle : undefined"
+            >
+              <h3 class="text-lg font-semibold text-gray-800">
+                Items ({{ filteredItems.length }}<span v-if="itemSearch.trim()" class="text-gray-500 font-normal"> / {{ form.items.length }}</span>)
+              </h3>
+              <div class="relative w-full sm:max-w-sm">
+                <i class="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
+                <input
+                  v-model="itemSearch"
+                  type="text"
+                  placeholder="Cari produk atau kategori..."
+                  class="w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-9 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
+                />
+                <button
+                  v-if="itemSearch"
+                  type="button"
+                  class="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                  @click="itemSearch = ''"
+                >
+                  <i class="fa-solid fa-times"></i>
+                </button>
+              </div>
             </div>
+            <div v-if="itemSearchPinned" :style="{ height: itemSearchBarHeight + 'px' }"></div>
           </div>
 
           <div
@@ -680,7 +688,7 @@
 <script setup>
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { Link, router, useForm } from '@inertiajs/vue3';
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import axios from 'axios';
 import { todayYmdJakarta } from '@/utils/dateOnly';
 
@@ -704,10 +712,20 @@ function syncCompactOpnameLayout() {
 onMounted(() => {
   syncCompactOpnameLayout();
   window.addEventListener('resize', syncCompactOpnameLayout);
+  window.addEventListener('scroll', updateItemSearchPin, { passive: true, capture: true });
+  window.addEventListener('resize', updateItemSearchPin);
+  window.visualViewport?.addEventListener('resize', updateItemSearchPin);
+  bindItemSearchPinObserver();
+  updateItemSearchPin();
 });
 
 onUnmounted(() => {
   window.removeEventListener('resize', syncCompactOpnameLayout);
+  window.removeEventListener('scroll', updateItemSearchPin, true);
+  window.removeEventListener('resize', updateItemSearchPin);
+  window.visualViewport?.removeEventListener('resize', updateItemSearchPin);
+  itemSearchPinObserver?.disconnect();
+  itemSearchPinObserver = null;
 });
 
 // Transform items from props (Laravel collection) to array format
@@ -782,6 +800,66 @@ const autosaveStatus = ref('idle'); // idle, saving, saved, error
 const autosaveTimeout = ref(null);
 const lastSavedAt = ref(null);
 const itemSearch = ref('');
+// Pencarian produk tetap menempel di bawah navbar saat daftar item di-scroll.
+const itemSearchAnchorRef = ref(null);
+const itemSearchBarRef = ref(null);
+const itemSearchPinned = ref(false);
+const itemSearchPinStyle = ref({});
+const itemSearchBarHeight = ref(0);
+
+function updateItemSearchPin() {
+  const anchor = itemSearchAnchorRef.value;
+  const bar = itemSearchBarRef.value;
+  if (!anchor || !bar) {
+    itemSearchPinned.value = false;
+    return;
+  }
+
+  const navOffset = 64;
+  const anchorRect = anchor.getBoundingClientRect();
+  const section = anchor.parentElement;
+  const sectionRect = section ? section.getBoundingClientRect() : anchorRect;
+  const barHeight = bar.offsetHeight || itemSearchBarHeight.value;
+  const shouldPin = anchorRect.top <= navOffset && sectionRect.bottom > navOffset + barHeight + 8;
+
+  if (!shouldPin) {
+    itemSearchPinned.value = false;
+    return;
+  }
+
+  itemSearchBarHeight.value = barHeight;
+  itemSearchPinStyle.value = {
+    top: `${navOffset}px`,
+    left: `${anchorRect.left}px`,
+    width: `${anchorRect.width}px`,
+  };
+  itemSearchPinned.value = true;
+}
+
+// Sidebar dan ukuran kartu mengubah lebar area item, jadi posisi pin harus dihitung ulang.
+let itemSearchPinObserver = null;
+
+function bindItemSearchPinObserver() {
+  itemSearchPinObserver?.disconnect();
+  itemSearchPinObserver = null;
+  const anchor = itemSearchAnchorRef.value;
+  if (!anchor || typeof ResizeObserver === 'undefined') {
+    return;
+  }
+  itemSearchPinObserver = new ResizeObserver(() => updateItemSearchPin());
+  itemSearchPinObserver.observe(anchor);
+}
+
+watch(() => form.items.length, async () => {
+  await nextTick();
+  bindItemSearchPinObserver();
+  updateItemSearchPin();
+});
+
+watch(isCompactOpnameLayout, async () => {
+  await nextTick();
+  updateItemSearchPin();
+});
 
 const outletSelectable = computed(() => String(props.user_outlet_id) === '1');
 
