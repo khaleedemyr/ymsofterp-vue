@@ -8,7 +8,7 @@
             Report RWS Sudah Diterima
           </h1>
           <p class="text-sm text-gray-500 mt-1">
-            Daftar Retail Warehouse Sale (RWS) yang sudah punya pasangan Retail Food Justus/Yuditama — tampil nomor RWS &amp; RF.
+            Daftar Retail Warehouse Sale (RWS) yang sudah punya pasangan Retail Food — tampil nomor RWS &amp; RF. Nomor RWS yang diinput di Retail Food dipasangkan lebih dulu.
           </p>
         </div>
       </div>

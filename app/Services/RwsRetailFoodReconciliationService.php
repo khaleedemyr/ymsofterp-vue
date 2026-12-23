@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\RetailFoodRwsNumber;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -25,10 +26,11 @@ class RwsRetailFoodReconciliationService
     public const DAY_WINDOW_ITEM = 30;
 
     /**
-     * RWS completed ke customer branch yang belum punya pasangan Retail Food Justus/Yuditama.
+     * RWS completed ke customer branch yang belum punya pasangan Retail Food.
      *
-     * Matching: same-day ±tolerance, N RWS digabung 1 RF, 1:1 ±3 hari,
-     * lalu 1:1 sampai +30 hari jika fingerprint item sama.
+     * Matching: nomor RWS yang diinput di Retail Food lebih dulu, tanpa filter supplier.
+     * Sisanya fallback ke tebakan lama: Justus/Yuditama, same-day ±tolerance,
+     * N RWS digabung 1 RF, 1:1 ±3 hari, lalu 1:1 sampai +30 hari jika fingerprint item sama.
      *
      * @param  array{
      *     from_date?: string|null,
@@ -66,7 +68,7 @@ class RwsRetailFoodReconciliationService
     }
 
     /**
-     * RWS yang sudah punya pasangan Retail Food Justus/Yuditama (tampil nomor RWS + RF).
+     * RWS yang sudah punya pasangan Retail Food (nomor RWS eksplisit, atau tebakan Justus/Yuditama).
      *
      * @param  array{
      *     from_date?: string|null,
@@ -225,6 +227,14 @@ class RwsRetailFoodReconciliationService
                 's.name as supplier_name',
             ]);
 
+        // RF yang sudah punya nomor RWS dicocokkan lewat nomor itu, jangan ikut tebakan nominal.
+        if (RetailFoodRwsNumber::columnReady()) {
+            $rfQuery->where(function ($q) {
+                $q->whereNull('rf.rws_number')
+                    ->orWhere('rf.rws_number', '');
+            });
+        }
+
         if ($from) {
             $rfFrom = date('Y-m-d', strtotime($from.' -'.self::DAY_WINDOW_STRICT.' days'));
             $rfQuery->whereDate('rf.transaction_date', '>=', $rfFrom);
@@ -257,6 +267,52 @@ class RwsRetailFoodReconciliationService
                 'amount_diff' => round((float) $w->total_amount - (float) $f->total_amount, 2),
             ];
         };
+
+        // Pass 0: nomor RWS yang diinput user. Berlaku untuk supplier apa pun, termasuk ARDO.
+        if (RetailFoodRwsNumber::columnReady()) {
+            $explicitRf = DB::table('retail_food as rf')
+                ->leftJoin('suppliers as s', 'rf.supplier_id', '=', 's.id')
+                ->where('rf.status', 'approved')
+                ->whereNull('rf.deleted_at')
+                ->whereIn('rf.outlet_id', $outletIds)
+                ->whereNotNull('rf.rws_number')
+                ->where('rf.rws_number', '!=', '')
+                ->select([
+                    'rf.id',
+                    'rf.retail_number',
+                    'rf.transaction_date',
+                    'rf.total_amount',
+                    'rf.outlet_id',
+                    'rf.rws_number',
+                    's.name as supplier_name',
+                ])
+                ->get();
+
+            $rwsByNumberOutlet = [];
+            foreach ($rwsAll as $w) {
+                $rwsByNumberOutlet[strtoupper((string) $w->number).'|'.(int) $w->outlet_id] = $w;
+            }
+
+            foreach ($explicitRf as $f) {
+                $numbers = RetailFoodRwsNumber::parse($f->rws_number);
+                if ($numbers === []) {
+                    continue;
+                }
+                // RF ini sudah mengunci nomornya, jadi tidak boleh dipakai tebakan nominal ke RWS lain.
+                $usedRf[$f->id] = true;
+                foreach ($numbers as $number) {
+                    $key = $number.'|'.(int) $f->outlet_id;
+                    if (! isset($rwsByNumberOutlet[$key])) {
+                        continue;
+                    }
+                    $w = $rwsByNumberOutlet[$key];
+                    if (isset($usedRws[$w->id])) {
+                        continue;
+                    }
+                    $storeMatch($w, $f, 'nomor RWS');
+                }
+            }
+        }
 
         foreach ($rwsByOutlet as $oid => $outletRws) {
             $outletRf = $rfByOutlet->get($oid, collect());

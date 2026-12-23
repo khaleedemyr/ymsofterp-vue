@@ -58,6 +58,10 @@
             <div class="text-sm text-gray-500 mb-1">Supplier</div>
             <div class="font-medium">{{ props.retailFood.supplier?.name || '-' }}</div>
           </div>
+          <div>
+            <div class="text-sm text-gray-500 mb-1">Nomor RWS</div>
+            <div class="font-medium font-mono">{{ props.retailFood.rws_number || '-' }}</div>
+          </div>
         </div>
 
         <div class="mb-8">

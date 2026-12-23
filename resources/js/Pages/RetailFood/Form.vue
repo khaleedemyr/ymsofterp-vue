@@ -15,7 +15,7 @@
            <div class="text-sm text-blue-700 space-y-2">
                            <div class="flex items-start gap-2">
                 <span class="bg-blue-600 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5">1</span>
-                <span><strong>Isi Data Transaksi:</strong> Pilih tanggal, outlet, warehouse outlet, metode pembayaran (Cash/Contra Bon), dan supplier. <strong>Jika metode pembayaran Cash, pilih supplier "CASH SUPPLIER".</strong></span>
+                <span><strong>Isi Data Transaksi:</strong> Pilih tanggal, outlet, warehouse outlet, metode pembayaran (Cash/Contra Bon), dan supplier. <strong>Nomor RWS boleh diisi jika penerimaan dari gudang.</strong> <strong>Jika metode pembayaran Cash, pilih supplier "CASH SUPPLIER".</strong></span>
               </div>
              <div class="flex items-start gap-2">
                <span class="bg-blue-600 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5">2</span>
@@ -160,6 +160,23 @@
                  </template>
                </Multiselect>
              </div>
+           </div>
+
+           <div>
+             <label class="block text-xs font-bold text-gray-600 mb-2">Nomor RWS</label>
+             <input
+               type="text"
+               v-model="form.rws_number"
+               @blur="lookupRwsNumbers"
+               class="input input-bordered w-full shadow-inner rounded-xl focus:ring-2 focus:ring-blue-300 transition-all duration-200 uppercase"
+               placeholder="Opsional, contoh: RWS2612020001"
+             />
+             <p class="text-xs text-gray-500 mt-1">
+               Opsional. Jika satu penerimaan mencakup beberapa RWS, pisahkan dengan koma.
+             </p>
+             <p v-if="rwsLookupMessage" class="text-xs mt-1" :class="rwsLookupOk ? 'text-green-700' : 'text-red-600'">
+               {{ rwsLookupMessage }}
+             </p>
            </div>
 
           <div>
@@ -352,8 +369,57 @@ const form = ref({
   notes: '',
   payment_method: '',
   supplier: null,
+  rws_number: '',
   items: [newItem()]
 })
+
+const rwsLookupMessage = ref('')
+const rwsLookupOk = ref(false)
+
+function parseRwsNumbers(raw) {
+  return String(raw || '')
+    .toUpperCase()
+    .split(/[\s,;]+/)
+    .map(v => v.trim())
+    .filter(Boolean)
+}
+
+async function lookupRwsNumbers() {
+  const numbers = parseRwsNumbers(form.value.rws_number)
+  rwsLookupMessage.value = ''
+  rwsLookupOk.value = false
+  if (numbers.length === 0) return
+  if (!form.value.outlet_id) {
+    rwsLookupMessage.value = 'Pilih outlet dulu sebelum mengecek nomor RWS.'
+    return
+  }
+
+  const messages = []
+  let allOk = true
+  for (const number of numbers) {
+    try {
+      const res = await axios.get('/retail-food/lookup-rws', {
+        params: { number, outlet_id: form.value.outlet_id }
+      })
+      const rws = res.data.rws || {}
+      if (!rws.same_outlet) {
+        allOk = false
+        messages.push(`${number}: milik ${rws.outlet_name || 'outlet lain'}`)
+      } else if (rws.already_used) {
+        allOk = false
+        messages.push(`${number}: sudah dipakai di ${rws.used_by}`)
+      } else {
+        const amount = Number(rws.total_amount || 0).toLocaleString('id-ID')
+        messages.push(`${number}: ${rws.outlet_name || '-'} · Rp ${amount}`)
+      }
+    } catch (error) {
+      allOk = false
+      messages.push(error.response?.data?.message || `${number}: tidak ditemukan`)
+    }
+  }
+  rwsLookupOk.value = allOk
+  rwsLookupMessage.value = messages.join(' | ')
+}
 
 const outletDisabled = computed(() => userOutletId.value != 1)
 const loading = ref(false)
@@ -703,6 +769,13 @@ async function submit() {
     await Swal.fire({ icon: 'warning', title: 'Validasi', text: 'Supplier wajib dipilih.', confirmButtonColor: '#F59E0B' })
     return
   }
+  if (parseRwsNumbers(form.value.rws_number).length > 0) {
+    await lookupRwsNumbers()
+    if (!rwsLookupOk.value) {
+      await Swal.fire({ icon: 'warning', title: 'Nomor RWS', text: rwsLookupMessage.value || 'Nomor RWS tidak valid.', confirmButtonColor: '#F59E0B' })
+      return
+    }
+  }
 
   if (form.value.transaction_date && form.value.transaction_date < todayDate) {
     await Swal.fire({
@@ -778,6 +851,7 @@ async function submit() {
     formData.append('notes', form.value.notes || '')
     formData.append('payment_method', form.value.payment_method)
     formData.append('supplier_id', form.value.supplier.id)
+    formData.append('rws_number', parseRwsNumbers(form.value.rws_number).join(', '))
     itemsToSave.forEach((item, idx) => {
       formData.append(`items[${idx}][item_name]`, String(item.item_name).trim())
       formData.append(`items[${idx}][qty]`, String(item.qty))

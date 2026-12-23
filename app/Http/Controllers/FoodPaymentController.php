@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Traits\WritesActivityLogTrait;
 use App\Models\FoodPayment;
 use App\Models\FoodPaymentContraBon;
 use App\Models\FoodPaymentUserSelection;
@@ -19,6 +20,8 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class FoodPaymentController extends Controller
 {
+    use WritesActivityLogTrait;
+
     // List all food payments
     public function index(Request $request)
     {
@@ -535,6 +538,22 @@ class FoodPaymentController extends Controller
             }
 
             DB::commit();
+
+            // Catat pembuatan agar nomor, total, dan contra bon bisa ditelusuri.
+            $this->safeActivityLog(function () use ($request, $payment) {
+                $payment->refresh();
+                $snapshot = $this->foodPaymentActivitySnapshot($payment);
+                $this->writeActivityLog(
+                    $request,
+                    'food_payment',
+                    'create',
+                    'Membuat Food Payment ' . $payment->number . ' total ' . $this->formatActivityAmount($payment->total),
+                    null,
+                    $snapshot
+                );
+                $this->logContraBonPaymentLinks($request, $payment->number, $snapshot['contra_bons'], 'dipasang ke');
+            });
+
             return response()->json(['success' => true]);
         } catch (\Illuminate\Validation\ValidationException $e) {
             \Log::warning('FoodPaymentController@store - Validation failed', [
@@ -708,6 +727,18 @@ class FoodPaymentController extends Controller
         $pdf = Pdf::loadView('exports.food_payment_pdf', $data)->setPaper('a4', 'portrait');
         $filename = ($payment->number ?: 'food-payment-'.$payment->id).'.pdf';
 
+        // Cetakan menyimpan nilai saat itu, jadi waktu cetak perlu tercatat.
+        $this->safeActivityLog(function () use ($payment) {
+            $this->writeActivityLog(
+                request(),
+                'food_payment',
+                'print',
+                'Mencetak PDF Food Payment ' . $payment->number . ' total ' . $this->formatActivityAmount($payment->total),
+                null,
+                $this->foodPaymentActivitySnapshot($payment)
+            );
+        });
+
         return $pdf->download($filename);
     }
 
@@ -722,6 +753,8 @@ class FoodPaymentController extends Controller
             'groups' => $groups,
         ])->setPaper('a4', 'landscape');
 
+        $this->logFoodPaymentBulkExport($request, $groups, 'print', 'Mencetak PDF gabungan Food Payment');
+
         return $pdf->download('food-payment-export-'.now()->format('Ymd-His').'.pdf');
     }
 
@@ -731,6 +764,8 @@ class FoodPaymentController extends Controller
         if ($groups === null) {
             return redirect()->back()->with('error', 'Pilih minimal 1 Food Payment.');
         }
+
+        $this->logFoodPaymentBulkExport($request, $groups, 'export', 'Export Excel Food Payment');
 
         return Excel::download(
             new FoodPaymentBulkExport($groups),
@@ -989,14 +1024,24 @@ class FoodPaymentController extends Controller
                     FoodPaymentContraBon::where('food_payment_id', $foodPayment->id)->delete();
                 }
 
-                // Log activity
-                \App\Models\ActivityLog::create([
-                    'user_id' => $user->id,
-                    'activity_type' => $request->approved ? 'approve' : 'reject',
-                    'module' => 'food_payment',
-                    'description' => ($request->approved ? 'Approve' : 'Reject') . ' Food Payment (Finance Manager): ' . $foodPayment->number,
-                    'ip_address' => $request->ip(),
-                ]);
+                // Log activity, termasuk contra bon yang dilepas saat reject.
+                $afterSnapshot = $this->foodPaymentActivitySnapshot($foodPayment->fresh());
+                $this->writeActivityLog(
+                    $request,
+                    'food_payment',
+                    $request->approved ? 'approve' : 'reject',
+                    ($request->approved ? 'Approve' : 'Reject') . ' Food Payment (Finance Manager): ' . $foodPayment->number,
+                    ['status' => 'draft', 'contra_bon_ids' => $contraBonIds],
+                    $afterSnapshot
+                );
+                if (!$request->approved && !empty($contraBonIds)) {
+                    $this->logContraBonPaymentLinks(
+                        $request,
+                        $foodPayment->number,
+                        $this->contraBonLinkRows($contraBonIds),
+                        'dilepas dari'
+                    );
+                }
 
                 // Send notification to GM Finance if approved
                 if ($request->approved) {
@@ -1067,14 +1112,24 @@ class FoodPaymentController extends Controller
                     FoodPaymentContraBon::where('food_payment_id', $foodPayment->id)->delete();
                 }
 
-                // Log activity
-                \App\Models\ActivityLog::create([
-                    'user_id' => $user->id,
-                    'activity_type' => $request->approved ? 'approve' : 'reject',
-                    'module' => 'food_payment',
-                    'description' => ($request->approved ? 'Approve' : 'Reject') . ' Food Payment (GM Finance): ' . $foodPayment->number,
-                    'ip_address' => $request->ip(),
-                ]);
+                // Log activity, termasuk contra bon yang dilepas saat reject.
+                $afterSnapshot = $this->foodPaymentActivitySnapshot($foodPayment->fresh());
+                $this->writeActivityLog(
+                    $request,
+                    'food_payment',
+                    $request->approved ? 'approve' : 'reject',
+                    ($request->approved ? 'Approve' : 'Reject') . ' Food Payment (GM Finance): ' . $foodPayment->number,
+                    ['status' => 'draft', 'contra_bon_ids' => $contraBonIds],
+                    $afterSnapshot
+                );
+                if (!$request->approved && !empty($contraBonIds)) {
+                    $this->logContraBonPaymentLinks(
+                        $request,
+                        $foodPayment->number,
+                        $this->contraBonLinkRows($contraBonIds),
+                        'dilepas dari'
+                    );
+                }
 
                 // Send notification to creator
                 if ($foodPayment->created_by) {
@@ -1148,14 +1203,16 @@ class FoodPaymentController extends Controller
                 throw $e;
             }
             
-            // Log activity
-            \App\Models\ActivityLog::create([
-                'user_id' => Auth::id(),
-                'activity_type' => 'update',
-                'module' => 'food_payment',
-                'description' => 'Mark Food Payment as Paid: ' . $foodPayment->number,
-                'ip_address' => request()->ip(),
-            ]);
+            // Log activity agar perubahan status paid tercatat beserta totalnya.
+            $paidSnapshot = $this->foodPaymentActivitySnapshot($foodPayment->fresh());
+            $this->writeActivityLog(
+                request(),
+                'food_payment',
+                'update',
+                'Mark Food Payment as Paid: ' . $foodPayment->number . ' total ' . $this->formatActivityAmount($foodPayment->total),
+                ['status' => 'approved', 'total' => $foodPayment->total],
+                $paidSnapshot
+            );
             
             DB::commit();
 
@@ -2078,6 +2135,9 @@ class FoodPaymentController extends Controller
                 DB::rollBack();
                 return response()->json(['success' => false, 'message' => 'Food Payment yang sudah dibayar tidak bisa diubah.'], 422);
             }
+
+            // Simpan kondisi sebelum diubah: tanggal, total, dan contra bon lama.
+            $oldSnapshot = $this->foodPaymentActivitySnapshot($payment);
             
             // Hitung total dari contra bon yang dipilih
             $contraBons = ContraBon::whereIn('id', $validated['contra_bon_ids'])->get();
@@ -2147,6 +2207,24 @@ class FoodPaymentController extends Controller
             }
 
             DB::commit();
+
+            // Catat perubahan supaya total dan contra bon sebelum/sesudah bisa dibandingkan.
+            $this->safeActivityLog(function () use ($request, $payment, $oldSnapshot) {
+                $payment->refresh();
+                $newSnapshot = $this->foodPaymentActivitySnapshot($payment);
+                $this->writeActivityLog(
+                    $request,
+                    'food_payment',
+                    'update',
+                    'Mengubah Food Payment ' . $payment->number
+                        . ' total ' . $this->formatActivityAmount($oldSnapshot['total'])
+                        . ' menjadi ' . $this->formatActivityAmount($newSnapshot['total']),
+                    $oldSnapshot,
+                    $newSnapshot
+                );
+                $this->logContraBonLinkDiff($request, $payment->number, $oldSnapshot['contra_bons'], $newSnapshot['contra_bons']);
+            });
+
             return response()->json(['success' => true]);
         } catch (\Illuminate\Validation\ValidationException $e) {
             DB::rollBack();
@@ -2161,12 +2239,15 @@ class FoodPaymentController extends Controller
         }
     }
 
-    public function destroy($id, BankBookService $bankBookService)
+    public function destroy(Request $request, $id, BankBookService $bankBookService)
     {
         try {
             DB::beginTransaction();
 
             $payment = FoodPayment::findOrFail($id);
+
+            // Simpan jejak sebelum baris dihapus, karena setelah itu nomornya tidak bisa dicari lagi.
+            $oldSnapshot = $this->enrichDeleteSnapshot($this->foodPaymentActivitySnapshot($payment));
 
             // Delete bank book entries if exists
             $bankBookService->deleteByReference('food_payment', $payment->id);
@@ -2187,11 +2268,171 @@ class FoodPaymentController extends Controller
             $payment->delete();
 
             DB::commit();
+
+            $this->safeActivityLog(function () use ($request, $oldSnapshot) {
+                $this->writeActivityLog(
+                    $request,
+                    'food_payment',
+                    'delete',
+                    'Menghapus Food Payment ' . $oldSnapshot['number'] . ' total ' . $this->formatActivityAmount($oldSnapshot['total']),
+                    $oldSnapshot,
+                    null
+                );
+                $this->logContraBonPaymentLinks($request, $oldSnapshot['number'], $oldSnapshot['contra_bons'], 'dilepas dari');
+            });
+
             // Redirect ke index dengan pesan sukses
             return redirect()->route('food-payments.index')->with('success', 'Food Payment berhasil dihapus!');
         } catch (\Exception $e) {
             DB::rollBack();
             return redirect()->back()->with('error', 'Gagal menghapus Food Payment: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Snapshot Food Payment untuk activity log.
+     * Menyimpan nomor, tanggal, total, dan contra bon agar perubahan bisa dibandingkan.
+     */
+    protected function foodPaymentActivitySnapshot(FoodPayment $payment): array
+    {
+        $payment->loadMissing(['supplier', 'contraBons', 'paymentOutlets']);
+
+        $date = $payment->date;
+        if ($date instanceof \Carbon\CarbonInterface) {
+            $date = $date->format('Y-m-d');
+        }
+
+        return [
+            'id' => $payment->id,
+            'number' => $payment->number,
+            'date' => $date,
+            'supplier_id' => $payment->supplier_id,
+            'supplier_name' => $payment->supplier->name ?? null,
+            'total' => $payment->total,
+            'payment_type' => $payment->payment_type,
+            'status' => $payment->status,
+            'notes' => $payment->notes,
+            'created_by' => $payment->created_by,
+            'contra_bons' => $payment->contraBons->map(function ($contraBon) {
+                return [
+                    'id' => $contraBon->id,
+                    'number' => $contraBon->number,
+                    'invoice' => $contraBon->supplier_invoice_number,
+                    'total_amount' => $contraBon->total_amount,
+                    'status' => $contraBon->status,
+                ];
+            })->values()->all(),
+            'outlet_payments' => $payment->paymentOutlets->map(function ($outletPayment) {
+                return [
+                    'outlet_id' => $outletPayment->outlet_id,
+                    'warehouse_id' => $outletPayment->warehouse_id,
+                    'amount' => $outletPayment->amount,
+                    'location_key' => $outletPayment->location_key,
+                ];
+            })->values()->all(),
+        ];
+    }
+
+    /**
+     * Ambil nomor dan invoice contra bon dari daftar id, dipakai saat relasi sudah dilepas.
+     */
+    protected function contraBonLinkRows(array $contraBonIds): array
+    {
+        if (empty($contraBonIds)) {
+            return [];
+        }
+
+        return ContraBon::whereIn('id', $contraBonIds)
+            ->get(['id', 'number', 'supplier_invoice_number', 'total_amount', 'status'])
+            ->map(function ($contraBon) {
+                return [
+                    'id' => $contraBon->id,
+                    'number' => $contraBon->number,
+                    'invoice' => $contraBon->supplier_invoice_number,
+                    'total_amount' => $contraBon->total_amount,
+                    'status' => $contraBon->status,
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Catat contra bon yang dipasang atau dilepas dari sebuah Food Payment.
+     */
+    protected function logContraBonPaymentLinks(Request $request, string $paymentNumber, array $contraBons, string $action): void
+    {
+        foreach ($contraBons as $contraBon) {
+            $number = $contraBon['number'] ?? ('#' . ($contraBon['id'] ?? ''));
+            $this->writeActivityLog(
+                $request,
+                'contra_bon',
+                'update',
+                'Contra Bon ' . $number . ' ' . $action . ' Food Payment ' . $paymentNumber,
+                $action === 'dilepas dari' ? $contraBon : null,
+                $action === 'dipasang ke' ? $contraBon : null
+            );
+        }
+    }
+
+    /**
+     * Bandingkan contra bon lama dan baru saat Food Payment diedit.
+     */
+    protected function logContraBonLinkDiff(Request $request, string $paymentNumber, array $oldContraBons, array $newContraBons): void
+    {
+        $oldIds = array_map(fn ($row) => (int) $row['id'], $oldContraBons);
+        $newIds = array_map(fn ($row) => (int) $row['id'], $newContraBons);
+
+        $released = array_values(array_filter($oldContraBons, fn ($row) => !in_array((int) $row['id'], $newIds, true)));
+        $attached = array_values(array_filter($newContraBons, fn ($row) => !in_array((int) $row['id'], $oldIds, true)));
+
+        $this->logContraBonPaymentLinks($request, $paymentNumber, $released, 'dilepas dari');
+        $this->logContraBonPaymentLinks($request, $paymentNumber, $attached, 'dipasang ke');
+    }
+
+    /**
+     * Catat cetak atau export gabungan beserta nomor Food Payment yang ikut.
+     */
+    protected function logFoodPaymentBulkExport(Request $request, array $groups, string $activityType, string $prefix): void
+    {
+        $numbers = [];
+        foreach ($groups as $group) {
+            foreach ($group['items'] ?? [] as $item) {
+                if (!empty($item['fp_number'])) {
+                    $numbers[] = $item['fp_number'];
+                }
+            }
+        }
+
+        $this->writeActivityLog(
+            $request,
+            'food_payment',
+            $activityType,
+            $prefix . ': ' . implode(', ', $numbers),
+            null,
+            ['numbers' => $numbers, 'count' => count($numbers)]
+        );
+    }
+
+    /**
+     * Format nominal untuk deskripsi activity log.
+     */
+    protected function formatActivityAmount($amount): string
+    {
+        return 'Rp ' . number_format((float) $amount, 0, ',', '.');
+    }
+
+    /**
+     * Jalankan pencatatan log tanpa menggagalkan transaksi yang sudah berhasil.
+     */
+    protected function safeActivityLog(callable $callback): void
+    {
+        try {
+            $callback();
+        } catch (\Throwable $e) {
+            \Log::warning('Food payment activity log failed', [
+                'error' => $e->getMessage(),
+            ]);
         }
     }
 } 

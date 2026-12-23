@@ -516,6 +516,8 @@ function getActivityTypeBadgeClass(type) {
     'delete': 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
     'approve': 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200',
     'reject': 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200',
+    'print': 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200',
+    'export': 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200',
     'login': 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
     'logout': 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200',
   };

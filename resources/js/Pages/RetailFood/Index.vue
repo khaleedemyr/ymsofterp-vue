@@ -60,7 +60,7 @@
             <input 
               type="text" 
               v-model="filters.search" 
-              placeholder="No. transaksi, supplier, outlet..."
+              placeholder="No. transaksi, nomor RWS, supplier, outlet..."
               class="w-full px-4 py-2.5 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all duration-200 bg-gray-50 hover:bg-white"
             />
           </div>
@@ -186,6 +186,12 @@
                 </th>
                 <th class="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider border-r border-gray-200">
                   <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-hashtag text-gray-400"></i>
+                    Nomor RWS
+                  </div>
+                </th>
+                <th class="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider border-r border-gray-200">
+                  <div class="flex items-center gap-2">
                     <i class="fa-solid fa-credit-card text-gray-400"></i>
                     Metode Pembayaran
                   </div>
@@ -212,7 +218,7 @@
             </thead>
             <tbody class="bg-white divide-y divide-gray-100">
               <tr v-if="!props.retailFoods.data.length" class="hover:bg-gray-50">
-                <td colspan="9" class="text-center py-16">
+                <td colspan="10" class="text-center py-16">
                   <div class="flex flex-col items-center gap-3">
                     <div class="p-4 bg-gray-100 rounded-full">
                       <i class="fa-solid fa-inbox text-4xl text-gray-400"></i>
@@ -250,6 +256,11 @@
                 <td class="px-6 py-4">
                   <div class="text-sm text-gray-700">
                     {{ row.supplier_name || '-' }}
+                  </div>
+                </td>
+                <td class="px-6 py-4 whitespace-nowrap">
+                  <div class="text-sm font-mono text-gray-700">
+                    {{ row.rws_number || '-' }}
                   </div>
                 </td>
                 <td class="px-6 py-4 whitespace-nowrap">

@@ -436,6 +436,7 @@ Route::prefix('approval-app')->group(function () {
         // Retail Food (Approval App - Outlet Retail Food)
         Route::get('/retail-food', [\App\Http\Controllers\RetailFoodController::class, 'apiIndex']);
         Route::get('/retail-food/create-data', [\App\Http\Controllers\RetailFoodController::class, 'apiCreateData']);
+        Route::get('/retail-food/lookup-rws', [\App\Http\Controllers\RetailFoodController::class, 'lookupRws']);
         Route::get('/retail-food/get-item-units/{itemId}', [\App\Http\Controllers\RetailFoodController::class, 'getItemUnits']);
         Route::get('/retail-food/{id}', [\App\Http\Controllers\RetailFoodController::class, 'apiShow']);
         Route::post('/retail-food', [\App\Http\Controllers\RetailFoodController::class, 'apiStore']);

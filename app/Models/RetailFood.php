@@ -21,6 +21,7 @@ class RetailFood extends Model
         'notes',
         'payment_method',
         'supplier_id',
+        'rws_number',
         'status'
     ];
 

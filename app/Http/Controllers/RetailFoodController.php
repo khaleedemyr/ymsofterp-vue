@@ -13,6 +13,7 @@ use App\Support\ItemUnitQtyConverter;
 use App\Support\OutletInventoryCostGuard;
 use App\Support\OutletInventoryCostResolver;
 use App\Services\PettyCashLockBudgetService;
+use App\Support\RetailFoodRwsNumber;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -144,6 +145,9 @@ class RetailFoodController extends Controller
                   ->orWhereHas('outlet', function($outletQuery) use ($search) {
                       $outletQuery->where('nama_outlet', 'like', "%{$search}%");
                   });
+                if (RetailFoodRwsNumber::columnReady()) {
+                    $q->orWhere('retail_food.rws_number', 'like', "%{$search}%");
+                }
             });
         }
 
@@ -240,6 +244,7 @@ class RetailFoodController extends Controller
                 'notes' => 'nullable|string',
                 'payment_method' => 'required|in:cash,contra_bon',
                 'supplier_id' => 'required|exists:suppliers,id',
+                'rws_number' => 'nullable|string|max:255',
             ], [
                 'transaction_date.after_or_equal' => 'Tanggal transaksi tidak boleh backdate. Pilih tanggal hari ini atau setelahnya.',
                 'warehouse_outlet_id.required' => 'Warehouse outlet wajib dipilih.',
@@ -281,6 +286,20 @@ class RetailFoodController extends Controller
                         'message' => 'Supplier tidak ditemukan atau tidak aktif'
                     ], 422);
                 }
+            }
+
+            // Nomor RWS opsional. Jika diisi, nomornya dicek agar laporan tidak salah pasang.
+            $supplierName = DB::table('suppliers')->where('id', $request->supplier_id)->value('name');
+            $rwsError = RetailFoodRwsNumber::validationError(
+                $request->rws_number,
+                $supplierName,
+                (int) $request->outlet_id
+            );
+            if ($rwsError !== null) {
+                return response()->json([
+                    'message' => $rwsError,
+                    'errors' => ['rws_number' => [$rwsError]],
+                ], 422);
             }
 
         } catch (\Illuminate\Validation\ValidationException $e) {
@@ -340,7 +359,7 @@ class RetailFoodController extends Controller
                 ->sum('total_amount');
 
             // Buat retail food
-            $retailFood = RetailFood::create([
+            $retailFoodPayload = [
                 'retail_number' => $retailNumber,
                 'outlet_id' => $request->outlet_id,
                 'warehouse_outlet_id' => $request->warehouse_outlet_id,
@@ -351,7 +370,11 @@ class RetailFoodController extends Controller
                 'payment_method' => $request->payment_method,
                 'supplier_id' => $request->supplier_id,
                 'status' => 'approved'
-            ]);
+            ];
+            if (RetailFoodRwsNumber::columnReady()) {
+                $retailFoodPayload['rws_number'] = RetailFoodRwsNumber::normalizeForStorage($request->rws_number);
+            }
+            $retailFood = RetailFood::create($retailFoodPayload);
 
             // Simpan items dan proses inventory outlet
             foreach ($request->items as $index => $item) {
@@ -565,6 +588,7 @@ class RetailFoodController extends Controller
                 null,
                 array_merge($creatorMeta, [
                     'retail_number' => $retailNumber,
+                    'rws_number' => RetailFoodRwsNumber::normalizeForStorage($request->rws_number),
                     'outlet_id' => $request->outlet_id,
                     'total_amount' => $totalAmount,
                     'payment_method' => $request->payment_method,
@@ -632,6 +656,65 @@ class RetailFoodController extends Controller
 
         return Inertia::render('RetailFood/Detail', [
             'retailFood' => $retailFood
+        ]);
+    }
+
+    /**
+     * Cek nomor RWS sebelum Retail Food disimpan.
+     * Dipakai form web dan aplikasi mobile.
+     */
+    public function lookupRws(Request $request)
+    {
+        $number = RetailFoodRwsNumber::parse($request->query('number'))[0] ?? '';
+        $outletId = (int) $request->query('outlet_id', 0);
+        $user = auth()->user();
+
+        if ($number === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Nomor RWS wajib diisi.',
+            ], 422);
+        }
+
+        if ($user && (int) $user->id_outlet !== 1 && $outletId > 0 && $outletId !== (int) $user->id_outlet) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Outlet tidak sesuai dengan user.',
+            ], 403);
+        }
+
+        $rws = RetailFoodRwsNumber::findCompletedBranchSale($number);
+        if ($rws === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Nomor RWS '.$number.' tidak ditemukan atau belum selesai.',
+            ], 404);
+        }
+
+        if ($user && (int) $user->id_outlet !== 1 && (int) $rws->outlet_id !== (int) $user->id_outlet) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Nomor RWS ini bukan untuk outlet Anda.',
+            ], 403);
+        }
+
+        $usedBy = RetailFoodRwsNumber::usedByRetailNumber($number);
+        $sameOutlet = $outletId <= 0 || (int) $rws->outlet_id === $outletId;
+
+        return response()->json([
+            'success' => true,
+            'rws' => [
+                'number' => $rws->number,
+                'sale_date' => $rws->sale_date,
+                'total_amount' => (float) $rws->total_amount,
+                'outlet_id' => (int) $rws->outlet_id,
+                'outlet_name' => $rws->outlet_name ?: $rws->customer_name,
+                'customer_name' => $rws->customer_name,
+                'same_outlet' => $sameOutlet,
+                'already_used' => $usedBy !== null,
+                'used_by' => $usedBy,
+                'column_ready' => RetailFoodRwsNumber::columnReady(),
+            ],
         ]);
     }
 
@@ -1029,6 +1112,9 @@ class RetailFoodController extends Controller
                       ->orWhereHas('outlet', function($outletQuery) use ($search) {
                           $outletQuery->where('nama_outlet', 'like', "%{$search}%");
                       });
+                    if (RetailFoodRwsNumber::columnReady()) {
+                        $q->orWhere('retail_food.rws_number', 'like', "%{$search}%");
+                    }
                 });
             }
 
@@ -1680,6 +1766,9 @@ class RetailFoodController extends Controller
                     ->orWhereHas('outlet', function ($outletQuery) use ($search) {
                         $outletQuery->where('nama_outlet', 'like', "%{$search}%");
                     });
+                if (RetailFoodRwsNumber::columnReady()) {
+                    $q->orWhere('retail_food.rws_number', 'like', "%{$search}%");
+                }
             });
         }
 

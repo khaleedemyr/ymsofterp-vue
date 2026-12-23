@@ -8,7 +8,7 @@
             Report RWS Belum Diterima
           </h1>
           <p class="text-sm text-gray-500 mt-1">
-            Daftar Retail Warehouse Sale (RWS) yang belum punya pasangan Retail Food Justus/Yuditama di outlet.
+            Daftar Retail Warehouse Sale (RWS) yang belum punya pasangan Retail Food. Pencocokan memakai nomor RWS yang diinput di Retail Food; data lama tanpa nomor masih dicocokkan ke supplier Justus/Yuditama.
           </p>
         </div>
       </div>

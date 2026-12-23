@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Traits\WritesActivityLogTrait;
 use App\Models\ContraBon;
 use App\Models\ContraBonItem;
 use App\Models\ContraBonSource;
@@ -16,6 +17,8 @@ use Carbon\Carbon;
 
 class ContraBonController extends Controller
 {
+    use WritesActivityLogTrait;
+
     public function index(Request $request)
     {
         $search = $request->input('search');
@@ -1523,17 +1526,18 @@ class ContraBonController extends Controller
                 ContraBonItem::create($contraBonItemData);
             }
 
-            // Activity log
-            \App\Models\ActivityLog::create([
-                'user_id' => Auth::id(),
-                'activity_type' => 'create',
-                'module' => 'contra_bon',
-                'description' => 'Create Contra Bon: ' . $contraBon->number,
-                'ip_address' => $request->ip(),
-                'user_agent' => $request->userAgent(),
-                'old_data' => null,
-                'new_data' => $contraBon->fresh()->toArray(),
-            ]);
+            // Catat pembuatan beserta invoice dan total agar bisa ditelusuri.
+            $createdSnapshot = $this->contraBonActivitySnapshot($contraBon->fresh());
+            $this->writeActivityLog(
+                $request,
+                'contra_bon',
+                'create',
+                'Membuat Contra Bon ' . $contraBon->number
+                    . ' invoice ' . ($contraBon->supplier_invoice_number ?: '-')
+                    . ' total ' . $this->formatContraBonActivityAmount($contraBon->total_amount),
+                null,
+                $createdSnapshot
+            );
 
             DB::commit();
             
@@ -1954,6 +1958,8 @@ class ContraBonController extends Controller
             (in_array((int) $user->id_jabatan, [160, 317], true) && $user->status == 'A' && $contraBon->status == 'draft' && !$contraBon->finance_manager_approved_at)
             || ($isSuperadmin && $contraBon->status == 'draft' && !$contraBon->finance_manager_approved_at)
         ) {
+            $oldSnapshot = $this->contraBonActivitySnapshot($contraBon);
+
             $contraBon->update([
                 'finance_manager_approved_at' => now(),
                 'finance_manager_approved_by' => $user->id,
@@ -1961,17 +1967,16 @@ class ContraBonController extends Controller
                 'status' => $approved ? 'approved' : 'rejected'
             ]);
 
-            // Log activity
-            \App\Models\ActivityLog::create([
-                'user_id' => $user->id,
-                'activity_type' => $approved ? 'approve' : 'reject',
-                'module' => 'contra_bon',
-                'description' => ($approved ? 'Approve' : 'Reject') . ' Contra Bon (Finance Manager): ' . $contraBon->number,
-                'ip_address' => $request->ip(),
-                'user_agent' => $request->userAgent(),
-                'old_data' => null,
-                'new_data' => $contraBon->fresh()->toArray(),
-            ]);
+            // Log activity beserta status sebelum dan sesudah approval.
+            $this->writeActivityLog(
+                $request,
+                'contra_bon',
+                $approved ? 'approve' : 'reject',
+                ($approved ? 'Approve' : 'Reject') . ' Contra Bon (Finance Manager): ' . $contraBon->number
+                    . ' total ' . $this->formatContraBonActivityAmount($contraBon->total_amount),
+                $oldSnapshot,
+                $this->contraBonActivitySnapshot($contraBon->fresh())
+            );
 
             // Send notification to creator if approved
             if ($approved && $contraBon->created_by) {
@@ -4119,6 +4124,9 @@ class ContraBonController extends Controller
 
         DB::beginTransaction();
         try {
+            // Simpan kondisi sebelum item dan total diganti.
+            $oldSnapshot = $this->contraBonActivitySnapshot($contraBon);
+
             $sourceType = $request->input('source_type', $contraBon->source_type ?? 'purchase_order');
             $sourceId = $request->input('source_id');
             $supplierId = null;
@@ -4413,17 +4421,18 @@ class ContraBonController extends Controller
                 ContraBonItem::create($contraBonItemData);
             }
 
-            // Activity log
-            \App\Models\ActivityLog::create([
-                'user_id' => Auth::id(),
-                'activity_type' => 'update',
-                'module' => 'contra_bon',
-                'description' => 'Update Contra Bon: ' . $contraBon->number,
-                'ip_address' => $request->ip(),
-                'user_agent' => $request->userAgent(),
-                'old_data' => null,
-                'new_data' => $contraBon->fresh()->toArray(),
-            ]);
+            // Catat nilai lama dan baru, termasuk invoice dan total.
+            $newSnapshot = $this->contraBonActivitySnapshot($contraBon->fresh());
+            $this->writeActivityLog(
+                $request,
+                'contra_bon',
+                'update',
+                'Mengubah Contra Bon ' . $contraBon->number
+                    . ' total ' . $this->formatContraBonActivityAmount($oldSnapshot['total_amount'])
+                    . ' menjadi ' . $this->formatContraBonActivityAmount($newSnapshot['total_amount']),
+                $oldSnapshot,
+                $newSnapshot
+            );
 
             DB::commit();
             
@@ -4460,12 +4469,15 @@ class ContraBonController extends Controller
         }
     }
 
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
         $contraBon = ContraBon::with(['items', 'sources', 'sources.purchaseOrder', 'sources.retailFood', 'sources.warehouseRetailFood'])->findOrFail($id);
         
         DB::beginTransaction();
         try {
+            // Simpan jejak sebelum item dan contra bon dihapus.
+            $oldSnapshot = $this->enrichDeleteSnapshot($this->contraBonActivitySnapshot($contraBon));
+
             // Delete contra bon items first (this will free up the gr_item_id references)
             $contraBon->items()->delete();
             
@@ -4473,6 +4485,17 @@ class ContraBonController extends Controller
             $contraBon->delete();
             
             DB::commit();
+
+            $this->writeActivityLog(
+                $request,
+                'contra_bon',
+                'delete',
+                'Menghapus Contra Bon ' . $oldSnapshot['number']
+                    . ' invoice ' . ($oldSnapshot['supplier_invoice_number'] ?: '-')
+                    . ' total ' . $this->formatContraBonActivityAmount($oldSnapshot['total_amount']),
+                $oldSnapshot,
+                null
+            );
             
             // Check if this is an Inertia request
             $isInertiaRequest = request()->header('X-Inertia');
@@ -4656,5 +4679,55 @@ class ContraBonController extends Controller
         ];
 
         return response()->json($result);
+    }
+
+    /**
+     * Snapshot Contra Bon untuk activity log.
+     * Menyimpan invoice, total, status, dan item agar perubahan nilai bisa dibandingkan.
+     */
+    protected function contraBonActivitySnapshot(ContraBon $contraBon): array
+    {
+        $contraBon->loadMissing(['items', 'supplier']);
+
+        $date = $contraBon->date;
+        if ($date instanceof \Carbon\CarbonInterface) {
+            $date = $date->format('Y-m-d');
+        }
+
+        return [
+            'id' => $contraBon->id,
+            'number' => $contraBon->number,
+            'date' => $date,
+            'supplier_id' => $contraBon->supplier_id,
+            'supplier_name' => $contraBon->supplier->name ?? null,
+            'po_id' => $contraBon->po_id,
+            'source_type' => $contraBon->source_type,
+            'source_id' => $contraBon->source_id,
+            'supplier_invoice_number' => $contraBon->supplier_invoice_number,
+            'supplier_invoice_date' => $contraBon->supplier_invoice_date,
+            'total_amount' => $contraBon->total_amount,
+            'discount_total_amount' => $contraBon->discount_total_amount,
+            'status' => $contraBon->status,
+            'notes' => $contraBon->notes,
+            'created_by' => $contraBon->created_by,
+            'items' => $contraBon->items->map(function ($item) {
+                return [
+                    'id' => $item->id,
+                    'item_id' => $item->item_id,
+                    'quantity' => $item->quantity,
+                    'price' => $item->price,
+                    'discount_amount' => $item->discount_amount,
+                    'total' => $item->total,
+                ];
+            })->values()->all(),
+        ];
+    }
+
+    /**
+     * Format nominal Contra Bon untuk deskripsi activity log.
+     */
+    protected function formatContraBonActivityAmount($amount): string
+    {
+        return 'Rp ' . number_format((float) $amount, 0, ',', '.');
     }
 } 
