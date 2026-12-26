@@ -4,6 +4,7 @@
       <h1 class="text-2xl font-bold mb-2 text-gray-900">Track Penjualan Item Warehouse</h1>
       <p class="text-sm text-gray-500 mb-6">
         Total &amp; tren bulanan dari penjualan antar gudang, retail warehouse, dan distribusi ke outlet (Delivery Order).
+        Nilai jual adalah harga gudang ke outlet. Harga beli memakai harga PO supplier terakhir yang sudah diterima, dikonversi ke unit kecil. Item yang belum pernah dibeli dari supplier ditampilkan tanpa harga beli.
       </p>
 
       <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6">
@@ -100,7 +101,9 @@
               <span class="text-base font-semibold text-gray-500 ml-1">{{ summaryUnitSmall }}</span>
             </div>
             <div class="text-sm text-gray-500 mt-1" v-if="summaryMediumLabel">≈ {{ summaryMediumLabel }}</div>
-            <div class="text-sm text-gray-500 mt-1">{{ formatRupiah(summary.total_value) }}</div>
+            <div class="text-sm text-gray-500 mt-1">Jual {{ formatRupiah(summary.total_value) }}</div>
+            <div class="text-sm font-medium text-gray-800 mt-0.5">Beli {{ formatRupiah(summary.total_cost) }}</div>
+            <div v-if="summary.items_without_cost" class="text-xs text-amber-600 mt-1">{{ summary.items_without_cost }} item belum ada harga beli supplier</div>
           </div>
           <div class="bg-white rounded-xl border border-indigo-100 shadow-sm p-4">
             <div class="text-xs font-semibold uppercase text-indigo-600 mb-1">Antar Gudang</div>
@@ -109,7 +112,8 @@
               <span class="text-base font-semibold text-gray-500 ml-1">{{ summaryUnitSmall }}</span>
             </div>
             <div class="text-sm text-gray-500 mt-1" v-if="summarySourceMedium(summary.antar_gudang_qty)">≈ {{ summarySourceMedium(summary.antar_gudang_qty) }}</div>
-            <div class="text-sm text-gray-500 mt-1">{{ formatRupiah(summary.antar_gudang_value) }}</div>
+            <div class="text-sm text-gray-500 mt-1">Jual {{ formatRupiah(summary.antar_gudang_value) }}</div>
+            <div class="text-sm font-medium text-gray-800 mt-0.5">Beli {{ formatRupiah(summary.antar_gudang_cost) }}</div>
           </div>
           <div class="bg-white rounded-xl border border-emerald-100 shadow-sm p-4">
             <div class="text-xs font-semibold uppercase text-emerald-600 mb-1">Retail</div>
@@ -118,7 +122,8 @@
               <span class="text-base font-semibold text-gray-500 ml-1">{{ summaryUnitSmall }}</span>
             </div>
             <div class="text-sm text-gray-500 mt-1" v-if="summarySourceMedium(summary.retail_qty)">≈ {{ summarySourceMedium(summary.retail_qty) }}</div>
-            <div class="text-sm text-gray-500 mt-1">{{ formatRupiah(summary.retail_value) }}</div>
+            <div class="text-sm text-gray-500 mt-1">Jual {{ formatRupiah(summary.retail_value) }}</div>
+            <div class="text-sm font-medium text-gray-800 mt-0.5">Beli {{ formatRupiah(summary.retail_cost) }}</div>
           </div>
           <div class="bg-white rounded-xl border border-amber-100 shadow-sm p-4">
             <div class="text-xs font-semibold uppercase text-amber-600 mb-1">Distribusi Outlet</div>
@@ -127,7 +132,8 @@
               <span class="text-base font-semibold text-gray-500 ml-1">{{ summaryUnitSmall }}</span>
             </div>
             <div class="text-sm text-gray-500 mt-1" v-if="summarySourceMedium(summary.outlet_gr_qty)">≈ {{ summarySourceMedium(summary.outlet_gr_qty) }}</div>
-            <div class="text-sm text-gray-500 mt-1">{{ formatRupiah(summary.outlet_gr_value) }}</div>
+            <div class="text-sm text-gray-500 mt-1">Jual {{ formatRupiah(summary.outlet_gr_value) }}</div>
+            <div class="text-sm font-medium text-gray-800 mt-0.5">Beli {{ formatRupiah(summary.outlet_gr_cost) }}</div>
           </div>
         </div>
 
@@ -146,7 +152,8 @@
               <tr class="bg-slate-100 text-gray-800">
                 <th class="px-4 py-2 text-left border-b">Bulan</th>
                 <th class="px-4 py-2 text-right border-b">Qty Total</th>
-                <th class="px-4 py-2 text-right border-b">Nilai Total</th>
+                <th class="px-4 py-2 text-right border-b">Nilai Jual</th>
+                <th class="px-4 py-2 text-right border-b">Nilai Beli</th>
                 <th class="px-4 py-2 text-right border-b">Qty Antar Gudang</th>
                 <th class="px-4 py-2 text-right border-b">Qty Retail</th>
                 <th class="px-4 py-2 text-right border-b">Qty Distribusi</th>
@@ -157,6 +164,7 @@
                 <td class="px-4 py-2 font-medium">{{ formatMonth(row.month) }}</td>
                 <td class="px-4 py-2 text-right">{{ formatQty(row.qty) }}</td>
                 <td class="px-4 py-2 text-right">{{ formatRupiah(row.value) }}</td>
+                <td class="px-4 py-2 text-right">{{ formatRupiah(row.cost) }}</td>
                 <td class="px-4 py-2 text-right">{{ formatQty(row.antar_gudang_qty) }}</td>
                 <td class="px-4 py-2 text-right">{{ formatQty(row.retail_qty) }}</td>
                 <td class="px-4 py-2 text-right">{{ formatQty(row.outlet_gr_qty) }}</td>
@@ -179,7 +187,9 @@
                 <th class="px-4 py-2 text-right border-b">Qty Small</th>
                 <th class="px-4 py-2 text-right border-b">Qty Medium</th>
                 <th class="px-4 py-2 text-right border-b">Qty Large</th>
-                <th class="px-4 py-2 text-right border-b">Nilai Total</th>
+                <th class="px-4 py-2 text-right border-b">Nilai Jual</th>
+                <th class="px-4 py-2 text-right border-b">Harga Beli</th>
+                <th class="px-4 py-2 text-right border-b">Nilai Beli</th>
                 <th class="px-4 py-2 text-right border-b">Antar Gudang</th>
                 <th class="px-4 py-2 text-right border-b">Retail</th>
                 <th class="px-4 py-2 text-right border-b">Distribusi</th>
@@ -187,7 +197,7 @@
             </thead>
             <tbody>
               <tr v-if="!items.length">
-                <td colspan="10" class="text-center py-10 text-gray-400">Tidak ada data untuk filter ini.</td>
+                <td colspan="12" class="text-center py-10 text-gray-400">Tidak ada data untuk filter ini.</td>
               </tr>
               <tr v-for="row in items" :key="row.item_id" class="border-b border-gray-100 hover:bg-gray-50">
                 <td class="px-4 py-2">{{ row.item_name }}</td>
@@ -226,6 +236,17 @@
                   <span v-else class="text-gray-300">-</span>
                 </td>
                 <td class="px-4 py-2 text-right">{{ formatRupiah(row.value) }}</td>
+                <td class="px-4 py-2 text-right whitespace-nowrap">
+                  <template v-if="Number(row.cost_per_small) > 0">
+                    {{ formatRupiah(row.cost_per_small) }}
+                    <span class="text-xs text-gray-500 ml-1">/ {{ row.unit_small || row.unit_name }}</span>
+                  </template>
+                  <span v-else class="text-gray-300">-</span>
+                </td>
+                <td class="px-4 py-2 text-right">
+                  <template v-if="Number(row.cost_per_small) > 0">{{ formatRupiah(row.cost_value) }}</template>
+                  <span v-else class="text-gray-300">-</span>
+                </td>
                 <td class="px-4 py-2 text-right">{{ formatQty(row.antar_gudang_qty) }}</td>
                 <td class="px-4 py-2 text-right">{{ formatQty(row.retail_qty) }}</td>
                 <td class="px-4 py-2 text-right">{{ formatQty(row.outlet_gr_qty) }}</td>

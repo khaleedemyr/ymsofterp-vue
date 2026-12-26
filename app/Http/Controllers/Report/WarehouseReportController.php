@@ -1559,7 +1559,10 @@ class WarehouseReportController extends Controller
             $rows = $rows->merge($this->fetchWarehouseItemSalesOutletGr($dateFrom, $dateTo, $warehouseId, $itemId, $search));
         }
 
-        return $this->aggregateWarehouseItemSalesRows($rows);
+        $aggregated = $this->aggregateWarehouseItemSalesRows($rows);
+
+        // Nilai beli = qty jual x harga beli supplier terakhir yang sudah diterima, dikonversi ke unit kecil.
+        return $this->applyWarehouseItemSalesPurchaseCost($aggregated, $rows);
     }
 
     protected function fetchWarehouseItemSalesAntarGudang(?string $dateFrom, ?string $dateTo, ?int $warehouseId, ?int $itemId, ?string $search)
@@ -1724,6 +1727,176 @@ class WarehouseReportController extends Controller
     }
 
     /**
+     * Tempel harga beli supplier ke ringkasan, bulanan, dan detail item.
+     * Harga diambil dari PO food terakhir berstatus received, lalu dibagi konversi ke unit kecil.
+     * Jika item belum punya PO received, dipakai harga masuk terakhir di kartu stok good receive.
+     * Item tanpa riwayat pembelian supplier dibiarkan tanpa harga beli.
+     *
+     * @param array{summary: array, monthly: array, items: array} $aggregated
+     * @param \Illuminate\Support\Collection<int, object> $rows
+     * @return array{summary: array, monthly: array, items: array}
+     */
+    protected function applyWarehouseItemSalesPurchaseCost(array $aggregated, $rows): array
+    {
+        $itemIds = collect($aggregated['items'])->pluck('item_id')->filter()->map(fn ($id) => (int) $id)->unique()->values()->all();
+        $costByItem = $this->loadWarehouseItemSupplierCostPerSmall($itemIds);
+
+        $summary = $aggregated['summary'];
+        $summary['total_cost'] = 0.0;
+        $summary['antar_gudang_cost'] = 0.0;
+        $summary['retail_cost'] = 0.0;
+        $summary['outlet_gr_cost'] = 0.0;
+        $summary['items_without_cost'] = 0;
+
+        $monthlyCost = [];
+        foreach ($rows as $row) {
+            $itemId = (int) ($row->item_id ?? 0);
+            $qty = (float) ($row->qty_small ?? 0);
+            $cost = $qty * (float) ($costByItem[$itemId] ?? 0);
+            $source = (string) ($row->source ?? '');
+            $month = (string) ($row->month_key ?? '');
+
+            $summary['total_cost'] += $cost;
+            if ($source === 'antar_gudang') {
+                $summary['antar_gudang_cost'] += $cost;
+            } elseif ($source === 'retail') {
+                $summary['retail_cost'] += $cost;
+            } elseif ($source === 'outlet_gr') {
+                $summary['outlet_gr_cost'] += $cost;
+            }
+
+            if ($month !== '') {
+                if (! isset($monthlyCost[$month])) {
+                    $monthlyCost[$month] = 0.0;
+                }
+                $monthlyCost[$month] += $cost;
+            }
+        }
+
+        foreach ($aggregated['monthly'] as &$monthRow) {
+            $monthRow['cost'] = round((float) ($monthlyCost[$monthRow['month']] ?? 0), 2);
+        }
+        unset($monthRow);
+
+        foreach ($aggregated['items'] as &$item) {
+            $itemId = (int) ($item['item_id'] ?? 0);
+            $qtySmall = (float) ($item['qty_small'] ?? $item['qty'] ?? 0);
+            $costPerSmall = (float) ($costByItem[$itemId] ?? 0);
+            $item['cost_per_small'] = round($costPerSmall, 2);
+            $item['cost_value'] = round($qtySmall * $costPerSmall, 2);
+            if ($costPerSmall <= 0) {
+                $summary['items_without_cost']++;
+            }
+        }
+        unset($item);
+
+        foreach (['total_cost', 'antar_gudang_cost', 'retail_cost', 'outlet_gr_cost'] as $key) {
+            $summary[$key] = round((float) $summary[$key], 2);
+        }
+
+        $aggregated['summary'] = $summary;
+
+        return $aggregated;
+    }
+
+    /**
+     * Harga beli supplier per unit kecil untuk daftar item.
+     *
+     * @param array<int, int> $itemIds
+     * @return array<int, float>
+     */
+    protected function loadWarehouseItemSupplierCostPerSmall(array $itemIds): array
+    {
+        if ($itemIds === []) {
+            return [];
+        }
+
+        $items = DB::table('items')
+            ->whereIn('id', $itemIds)
+            ->get(['id', 'small_unit_id', 'medium_unit_id', 'large_unit_id', 'small_conversion_qty', 'medium_conversion_qty'])
+            ->keyBy('id');
+
+        $poRows = DB::table('purchase_order_food_items as poi')
+            ->join('purchase_order_foods as po', 'po.id', '=', 'poi.purchase_order_food_id')
+            ->where('po.status', 'received')
+            ->whereIn('poi.item_id', $itemIds)
+            ->where('poi.price', '>', 0)
+            ->orderByDesc('po.date')
+            ->orderByDesc('poi.id')
+            ->get(['poi.item_id', 'poi.price', 'poi.unit_id']);
+
+        $costByItem = [];
+        foreach ($poRows as $row) {
+            $itemId = (int) $row->item_id;
+            if (isset($costByItem[$itemId])) {
+                continue;
+            }
+            $item = $items->get($itemId);
+            if (! $item) {
+                continue;
+            }
+            $costByItem[$itemId] = $this->convertSupplierPriceToSmall(
+                (float) $row->price,
+                (int) $row->unit_id,
+                $item
+            );
+        }
+
+        $missingIds = array_values(array_diff($itemIds, array_keys($costByItem)));
+        if ($missingIds !== []) {
+            $inventoryByItem = DB::table('food_inventory_items')
+                ->whereIn('item_id', $missingIds)
+                ->pluck('item_id', 'id');
+
+            if ($inventoryByItem->isNotEmpty()) {
+                // Satu query untuk item tanpa PO received: ambil kartu good receive terakhir per item.
+                $latestCardIds = DB::table('food_inventory_cards')
+                    ->whereIn('inventory_item_id', $inventoryByItem->keys()->all())
+                    ->where('reference_type', 'good_receive')
+                    ->where('in_qty_small', '>', 0)
+                    ->where('cost_per_small', '>', 0)
+                    ->groupBy('inventory_item_id')
+                    ->select('inventory_item_id', DB::raw('MAX(id) as card_id'));
+
+                $receiveRows = DB::table('food_inventory_cards as c')
+                    ->joinSub($latestCardIds, 'latest', function ($join) {
+                        $join->on('c.id', '=', 'latest.card_id');
+                    })
+                    ->get(['c.inventory_item_id', 'c.cost_per_small']);
+
+                foreach ($receiveRows as $row) {
+                    $itemId = (int) ($inventoryByItem[$row->inventory_item_id] ?? 0);
+                    if ($itemId > 0) {
+                        $costByItem[$itemId] = (float) $row->cost_per_small;
+                    }
+                }
+            }
+
+        }
+
+        return $costByItem;
+    }
+
+    /**
+     * Ubah harga PO supplier ke harga per unit kecil sesuai satuan pembelian.
+     */
+    protected function convertSupplierPriceToSmall(float $price, int $unitId, object $item): float
+    {
+        $smallConv = (float) ($item->small_conversion_qty ?: 1) ?: 1;
+        $mediumConv = (float) ($item->medium_conversion_qty ?: 1) ?: 1;
+
+        if ($unitId === (int) $item->large_unit_id && (int) $item->large_unit_id !== (int) $item->small_unit_id) {
+            return $price / ($smallConv * $mediumConv);
+        }
+
+        if ($unitId === (int) $item->medium_unit_id && (int) $item->medium_unit_id !== (int) $item->small_unit_id) {
+            return $price / $smallConv;
+        }
+
+        return $price;
+    }
+
+    /**
      * Shared SELECT columns for warehouse item sales sources.
      */
     protected function warehouseItemSalesSelectColumns(string $monthExpr, string $sourceLiteral, string $qtyExpr, string $valueExpr): array
@@ -1788,19 +1961,24 @@ class WarehouseReportController extends Controller
 
     /**
      * @param \Illuminate\Support\Collection<int, object> $rows
+     * @param \Illuminate\Support\Collection<int, object>|null $costRows
      * @return array{summary: array, monthly: array, items: array}
      */
-    protected function aggregateWarehouseItemSalesRows($rows): array
+    protected function aggregateWarehouseItemSalesRows($rows, $costRows = null): array
     {
         $summary = [
             'total_qty' => 0.0,
             'total_value' => 0.0,
+            'total_cost' => 0.0,
             'antar_gudang_qty' => 0.0,
             'antar_gudang_value' => 0.0,
+            'antar_gudang_cost' => 0.0,
             'retail_qty' => 0.0,
             'retail_value' => 0.0,
+            'retail_cost' => 0.0,
             'outlet_gr_qty' => 0.0,
             'outlet_gr_value' => 0.0,
+            'outlet_gr_cost' => 0.0,
         ];
 
         $monthlyMap = [];
@@ -1833,12 +2011,16 @@ class WarehouseReportController extends Controller
                         'month' => $month,
                         'qty' => 0.0,
                         'value' => 0.0,
+                        'cost' => 0.0,
                         'antar_gudang_qty' => 0.0,
                         'antar_gudang_value' => 0.0,
+                        'antar_gudang_cost' => 0.0,
                         'retail_qty' => 0.0,
                         'retail_value' => 0.0,
+                        'retail_cost' => 0.0,
                         'outlet_gr_qty' => 0.0,
                         'outlet_gr_value' => 0.0,
+                        'outlet_gr_cost' => 0.0,
                     ];
                 }
                 $monthlyMap[$month]['qty'] += $qty;
@@ -1884,6 +2066,8 @@ class WarehouseReportController extends Controller
                         'qty_medium' => 0.0,
                         'qty_large' => 0.0,
                         'value' => 0.0,
+                        'cost_value' => 0.0,
+                        'cost_per_small' => 0.0,
                         'antar_gudang_qty' => 0.0,
                         'antar_gudang_value' => 0.0,
                         'retail_qty' => 0.0,
@@ -1932,6 +2116,8 @@ class WarehouseReportController extends Controller
             $item['qty'] = round($qtySmall, 2);
             $item['qty_medium'] = round($qtySmall / $smallConv, 4);
             $item['qty_large'] = round($qtySmall / ($smallConv * $mediumConv), 4);
+            // Harga beli per unit kecil = nilai beli kartu stok dibagi qty jual pada periode ini.
+            $item['cost_per_small'] = $qtySmall > 0 ? ((float) ($item['cost_value'] ?? 0) / $qtySmall) : 0.0;
 
             foreach ($item as $k => $v) {
                 if (in_array($k, $skipRoundKeys, true)) {
