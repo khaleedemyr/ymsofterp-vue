@@ -247,7 +247,8 @@ class PendingApprovalController extends Controller
                 $coachingResponse = $coachingController->getPendingApprovals($request);
                 if ($coachingResponse->getStatusCode() === 200) {
                     $coachingData = json_decode($coachingResponse->getContent(), true);
-                    $data['coaching'] = $coachingData['data'] ?? $coachingData['coachings'] ?? [];
+                    // CoachingController mengirim daftar approval pada field pending_approvals.
+                    $data['coaching'] = $coachingData['pending_approvals'] ?? $coachingData['data'] ?? $coachingData['coachings'] ?? [];
                     if ($limit > 0 && count($data['coaching']) > $limit) {
                         $data['coaching'] = array_slice($data['coaching'], 0, $limit);
                     }
