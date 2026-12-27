@@ -3720,6 +3720,19 @@ function getMonthName(monthNumber) {
     return months[monthNumber - 1] || 'Unknown'
 }
 
+// Ambil tindakan disipliner dari kartu approval coaching, termasuk data cache lama.
+function coachingDisciplinaryActions(approval) {
+    let actions = approval?.disciplinary_actions ?? approval?.coaching?.disciplinary_actions ?? [];
+    try {
+        for (let i = 0; i < 3 && typeof actions === 'string'; i++) {
+            actions = JSON.parse(actions);
+        }
+    } catch (e) {
+        return [];
+    }
+    return Array.isArray(actions) ? actions.filter(action => action && action.name) : [];
+}
+
 // Helper functions for sanctions
 function formatSanctionDate(dateString) {
     if (!dateString) return 'N/A';
@@ -7570,6 +7583,21 @@ watch(locale, () => {
                                                 <span>Supervisor:</span>
                                                 <span>{{ approval.supervisor_name }}</span>
                                             </div>
+                                        </div>
+                                        <!-- Tampilkan sanksi agar approver mengetahui tindakan yang akan disetujui. -->
+                                        <div class="text-xs mb-3 p-2 rounded border"
+                                             :class="isNight ? 'bg-orange-900/30 border-orange-700 text-orange-100' : 'bg-orange-50 border-orange-200 text-orange-800'">
+                                            <span class="font-semibold">Tindakan Disipliner:</span>
+                                            <template v-if="coachingDisciplinaryActions(approval).length > 0">
+                                                <div v-for="(action, index) in coachingDisciplinaryActions(approval)" :key="index" class="mt-1">
+                                                    <span class="font-semibold">{{ action.name }}</span>
+                                                    <span v-if="action.effective_date || action.end_date" class="ml-1">
+                                                        ({{ formatSanctionDate(action.effective_date) }} s/d {{ formatSanctionDate(action.end_date) }})
+                                                    </span>
+                                                    <div v-if="action.remarks" class="mt-1">Keterangan: {{ action.remarks }}</div>
+                                                </div>
+                                            </template>
+                                            <span v-else class="ml-1">Tidak ada</span>
                                         </div>
                                         <div class="text-xs mb-3" :class="isNight ? 'text-slate-300' : 'text-slate-600'">
                                             <span class="font-medium">Detail:</span>

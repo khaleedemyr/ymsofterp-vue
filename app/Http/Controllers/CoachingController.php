@@ -752,7 +752,12 @@ class CoachingController extends Controller
                 // Aplikasi lama hanya menampilkan tombol approval untuk status pending.
                 'status' => ($coaching->status === 'draft' && $currentApprover) ? 'pending' : $coaching->status,
                 'violation_date' => $coaching->violation_date,
-                'violation_details' => $coaching->violation_details,
+                'violation_details' => $this->mobileCoachingDetailsWithDiscipline(
+                    $this->coachingDisciplinaryActions($coaching),
+                    $coaching->violation_details,
+                    true
+                ),
+                'disciplinary_actions' => $this->coachingDisciplinaryActions($coaching),
                 'coaching_date' => $coaching->coaching_date,
                 'location' => $coaching->location,
                 'created_at' => $coaching->created_at,
@@ -788,6 +793,71 @@ class CoachingController extends Controller
                 'message' => 'Failed to load Coaching detail'
             ], 500);
         }
+    }
+
+    /**
+     * Ambil tindakan disipliner dari coaching. Data lama dapat tersimpan sebagai JSON
+     * yang di-encode lebih dari sekali, jadi decoding diulang sampai berbentuk array.
+     */
+    private function coachingDisciplinaryActions(Coaching $coaching): array
+    {
+        $actions = $coaching->disciplinary_actions;
+        for ($i = 0; $i < 3 && is_string($actions); $i++) {
+            $actions = json_decode($actions, true);
+        }
+        if (!is_array($actions)) {
+            return [];
+        }
+
+        $result = [];
+        foreach ($actions as $action) {
+            if (is_array($action) && !empty($action['name'])) {
+                $result[] = [
+                    'name' => (string) $action['name'],
+                    'effective_date' => $action['effective_date'] ?? null,
+                    'end_date' => $action['end_date'] ?? null,
+                    'remarks' => $action['remarks'] ?? null,
+                ];
+            }
+        }
+        return $result;
+    }
+
+    /**
+     * Sisipkan tindakan disipliner ke teks yang sudah ditampilkan aplikasi mobile,
+     * sehingga aplikasi lama dapat menunjukkannya tanpa update. Data database tidak diubah.
+     */
+    private function mobileCoachingDetailsWithDiscipline(array $actions, ?string $details, bool $includePeriod): string
+    {
+        $formatDate = function ($date) {
+            if (!$date) {
+                return '-';
+            }
+            try {
+                return Carbon::parse($date)->format('d/m/Y');
+            } catch (\Throwable $e) {
+                return (string) $date;
+            }
+        };
+
+        $lines = [];
+        foreach ($actions as $action) {
+            // Label singkat pada daftar menjaga agar detail pelanggaran tetap terlihat
+            // di kartu aplikasi yang hanya menampilkan dua baris.
+            $line = ($includePeriod ? 'Tindakan Disipliner: ' : 'Disiplin: ') . $action['name'];
+            if ($includePeriod) {
+                $line .= "\nBerlaku: " . $formatDate($action['effective_date']) . ' s/d ' . $formatDate($action['end_date']);
+                if (!empty($action['remarks'])) {
+                    $line .= "\nKeterangan tindakan: " . $action['remarks'];
+                }
+            }
+            $lines[] = $line;
+        }
+        if (!$lines) {
+            $lines[] = 'Tindakan Disipliner: Tidak ada';
+        }
+
+        return implode("\n", $lines) . "\n" . ($includePeriod ? "\nDetail Pelanggaran: " : '') . (string) $details;
     }
 
     /**
@@ -881,6 +951,7 @@ class CoachingController extends Controller
                     'employee_name' => $approver->coaching->employee->nama_lengkap ?? 'N/A',
                     'violation_date' => $approver->coaching->violation_date,
                     'violation_details' => $approver->coaching->violation_details,
+                    'disciplinary_actions' => $this->coachingDisciplinaryActions($approver->coaching),
                     'supervisor_name' => $approver->coaching->supervisor->nama_lengkap ?? 'N/A',
                     'approver_name' => $approverName,
                     'created_at' => $approver->created_at,
@@ -899,6 +970,13 @@ class CoachingController extends Controller
                 $pendingApprovals = $pendingApprovals->map(function ($approval) {
                     $approval['coaching_approver_id'] = $approval['id'];
                     $approval['id'] = $approval['coaching_id'];
+                    // Kartu aplikasi lama membatasi teks ini menjadi dua baris,
+                    // jadi tindakan disipliner diletakkan di awal.
+                    $approval['violation_details'] = $this->mobileCoachingDetailsWithDiscipline(
+                        $approval['disciplinary_actions'],
+                        $approval['violation_details'],
+                        false
+                    );
                     return $approval;
                 });
             }
