@@ -486,8 +486,32 @@ class CoachingController extends Controller
         }
     }
 
+    /**
+     * Isi approver_id untuk persetujuan massal dari aplikasi mobile, yang hanya mengirim
+     * ID coaching. Hanya approver aktif atau superadmin yang dapat memakai cara ini.
+     */
+    private function fillMobileBulkCoachingApprover(Request $request, $id): void
+    {
+        if ($request->filled('approver_id') || !$request->is('api/approval-app/coaching/*/approve')) {
+            return;
+        }
+
+        $user = auth()->user();
+        $coaching = $id instanceof Coaching ? $id : Coaching::with('approvers')->find($id);
+        if (!$user || !$coaching) {
+            return;
+        }
+
+        $active = $this->activeCoachingApprover($coaching);
+        if ($active && ((int) $active->approver_id === (int) $user->id || $user->id_role === '5af56935b011a')) {
+            $request->merge(['approver_id' => $active->id]);
+        }
+    }
+
     public function approve(Request $request, $id)
     {
+        $this->fillMobileBulkCoachingApprover($request, $id);
+
         $request->validate([
             'approver_id' => 'required|integer',
             'comments' => 'nullable|string'
@@ -507,6 +531,15 @@ class CoachingController extends Controller
                 return response()->json([
                     'message' => 'Approver tidak ditemukan atau sudah diproses'
                 ], 404);
+            }
+
+            // Cegah kartu lama melewati urutan approval atau memproses coaching yang sudah ditutup.
+            $activeApprover = $this->activeCoachingApprover($coaching);
+            if (in_array($coaching->status, ['completed', 'rejected'], true)
+                || !$activeApprover || (int) $activeApprover->id !== (int) $approver->id) {
+                return response()->json([
+                    'message' => 'Coaching belum sampai pada giliran approval ini atau sudah selesai diproses.'
+                ], 422);
             }
 
             $approver->update([
@@ -564,7 +597,10 @@ class CoachingController extends Controller
                 }
             }
 
+            $this->clearCoachingApprovalCache($coaching);
+
             return response()->json([
+                'success' => true,
                 'message' => 'Coaching berhasil disetujui',
                 'approver' => $approver
             ], 200);
@@ -599,6 +635,15 @@ class CoachingController extends Controller
                 ], 404);
             }
 
+            // Penolakan mengikuti urutan yang sama dengan persetujuan.
+            $activeApprover = $this->activeCoachingApprover($coaching);
+            if (in_array($coaching->status, ['completed', 'rejected'], true)
+                || !$activeApprover || (int) $activeApprover->id !== (int) $approver->id) {
+                return response()->json([
+                    'message' => 'Coaching belum sampai pada giliran approval ini atau sudah selesai diproses.'
+                ], 422);
+            }
+
             $approver->update([
                 'status' => 'rejected',
                 'rejected_at' => now(),
@@ -631,7 +676,10 @@ class CoachingController extends Controller
                 'is_read' => 0,
             ]);
 
+            $this->clearCoachingApprovalCache($coaching);
+
             return response()->json([
+                'success' => true,
                 'message' => 'Coaching berhasil ditolak',
                 'approver' => $approver
             ], 200);
@@ -686,18 +734,23 @@ class CoachingController extends Controller
             // Get current approver (pending approver for current user)
             $currentApprover = null;
             $currentUserId = auth()->id();
-            if ($currentUserId) {
-                $currentApprover = $coaching->approvers()
-                    ->where('approver_id', $currentUserId)
-                    ->where('status', 'pending')
-                    ->first();
+            if ($currentUserId && !in_array($coaching->status, ['completed', 'rejected'], true)) {
+                // Approver aktif dan superadmin dapat memproses level yang sedang berjalan,
+                // sesuai dengan tombol approval pada Home web.
+                $activeApprover = $this->activeCoachingApprover($coaching);
+                $isSuperadmin = auth()->user()->id_role === '5af56935b011a';
+                if ($activeApprover && ((int) $activeApprover->approver_id === (int) $currentUserId || $isSuperadmin)) {
+                    $currentApprover = $activeApprover;
+                }
             }
             
             // Transform coaching data
             $coachingData = [
                 'id' => $coaching->id,
-                'type' => $coaching->type,
-                'status' => $coaching->status,
+                'type' => $coaching->type ?? 'Coaching',
+                // Coaching baru disimpan sebagai draft sampai semua level menyetujui.
+                // Aplikasi lama hanya menampilkan tombol approval untuk status pending.
+                'status' => ($coaching->status === 'draft' && $currentApprover) ? 'pending' : $coaching->status,
                 'violation_date' => $coaching->violation_date,
                 'violation_details' => $coaching->violation_details,
                 'coaching_date' => $coaching->coaching_date,
@@ -737,6 +790,37 @@ class CoachingController extends Controller
         }
     }
 
+    /**
+     * Ambil approver aktif dari sebuah coaching: approval pending dengan level terendah.
+     * Mengembalikan null jika tidak ada lagi approval yang menunggu.
+     */
+    private function activeCoachingApprover(Coaching $coaching): ?CoachingApprover
+    {
+        return $coaching->approvers
+            ->where('status', 'pending')
+            ->sortBy([
+                ['approval_level', 'asc'],
+                ['id', 'asc'],
+            ])
+            ->first();
+    }
+
+    /**
+     * Hapus cache Home milik approver, pengguna aktif, dan superadmin setelah coaching berubah,
+     * agar kartu approval langsung berpindah ke level berikutnya.
+     */
+    private function clearCoachingApprovalCache(Coaching $coaching): void
+    {
+        try {
+            $ids = $coaching->approvers()->pluck('approver_id')->all();
+            $superadmins = User::where('id_role', '5af56935b011a')->pluck('id')->all();
+            \App\Support\PendingApprovalCache::forgetForUsers(array_merge($ids, $superadmins, [auth()->id()]));
+        } catch (\Throwable $e) {
+            // Cache tetap kedaluwarsa sendiri; kegagalan ini tidak membatalkan transaksi coaching.
+            \Log::warning('Gagal menghapus cache approval coaching: ' . $e->getMessage());
+        }
+    }
+
     public function getPendingApprovals(Request $request)
     {
         try {
@@ -750,13 +834,13 @@ class CoachingController extends Controller
             // Superadmin can see all pending approvals
             if ($isSuperadmin) {
                 $approvers = CoachingApprover::where('status', 'pending')
-                    ->with(['coaching.employee', 'coaching.supervisor'])
+                    ->with(['coaching.employee', 'coaching.supervisor', 'coaching.approvers'])
                     ->orderBy('created_at', 'desc')
                     ->get();
             } else {
                 $approvers = CoachingApprover::where('approver_id', $userId)
                     ->where('status', 'pending')
-                    ->with(['coaching.employee', 'coaching.supervisor'])
+                    ->with(['coaching.employee', 'coaching.supervisor', 'coaching.approvers'])
                     ->orderBy('created_at', 'desc')
                     ->get();
             }
@@ -777,7 +861,14 @@ class CoachingController extends Controller
                     \Log::warning('Coaching ' . $approver->coaching->id . ' has no supervisor');
                     return false;
                 }
-                return true;
+                // Coaching yang sudah selesai atau ditolak tidak perlu tampil lagi.
+                if (in_array($approver->coaching->status, ['completed', 'rejected'], true)) {
+                    return false;
+                }
+                // Approval berjenjang: satu coaching hanya menampilkan level pending pertama,
+                // termasuk untuk superadmin. Level berikutnya muncul setelah level ini disetujui.
+                $activeApprover = $this->activeCoachingApprover($approver->coaching);
+                return $activeApprover && (int) $activeApprover->id === (int) $approver->id;
             })->map(function($approver) {
                 // Get approver name
                 $approverUser = \App\Models\User::find($approver->approver_id);
@@ -798,6 +889,19 @@ class CoachingController extends Controller
             });
 
             \Log::info('Returning ' . $pendingApprovals->count() . ' valid pending approvals');
+
+            $pendingApprovals = $pendingApprovals->values();
+
+            // Aplikasi mobile membuka detail memakai field id. Kirim ID dokumen coaching
+            // agar aplikasi yang sudah terpasang langsung terbuka tanpa perlu diperbarui.
+            // Home web tetap memakai ID baris approval untuk tombol setujui/tolak.
+            if (request()->is('api/approval-app/coaching/pending-approvals')) {
+                $pendingApprovals = $pendingApprovals->map(function ($approval) {
+                    $approval['coaching_approver_id'] = $approval['id'];
+                    $approval['id'] = $approval['coaching_id'];
+                    return $approval;
+                });
+            }
 
             return response()->json([
                 'success' => true,
