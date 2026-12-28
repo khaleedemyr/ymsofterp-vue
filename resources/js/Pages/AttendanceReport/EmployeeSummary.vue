@@ -42,7 +42,8 @@ const bulan = ref(props.filter?.bulan || (new Date().getMonth() + 1))
 const tahun = ref(props.filter?.tahun || new Date().getFullYear())
 
 const monthNames = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember']
-const tahunOptions = Array.from({length: 5}, (_,i) => new Date().getFullYear() - i)
+// Periode Januari dimulai tanggal 26 Desember, sehingga tahun berikutnya harus bisa dipilih lebih awal.
+const tahunOptions = Array.from({length: 6}, (_,i) => new Date().getFullYear() + 1 - i)
 
 const availableOutlets = computed(() => {
   if (! isHeadOffice.value) {
