@@ -763,6 +763,8 @@ const loadingSanctions = ref(false);
 // Coaching approvals
 const pendingCoachingApprovals = ref([]);
 const loadingCoachingApprovals = ref(false);
+const showAllCoachingApprovalsModal = ref(false);
+const coachingSearchQuery = ref('');
 
 // Just Academy training plan schedules
 const justAcademySchedules = ref({ participant: [], trainer: [] });
@@ -2005,6 +2007,31 @@ async function loadCoachingApprovals() {
         loadingCoachingApprovals.value = false;
     }
 }
+
+// Buka modal seluruh approval coaching dan ambil data lengkap,
+// karena daftar awal Home hanya memuat maksimal 30 approval per jenis.
+function openAllCoachingApprovalsModal() {
+    coachingSearchQuery.value = '';
+    showAllCoachingApprovalsModal.value = true;
+    loadCoachingApprovals();
+}
+
+// Saring approval coaching berdasarkan karyawan, supervisor, approver, pelanggaran, dan sanksi.
+const filteredCoachingApprovals = computed(() => {
+    const query = coachingSearchQuery.value.trim().toLowerCase();
+    if (!query) return pendingCoachingApprovals.value;
+
+    return pendingCoachingApprovals.value.filter(approval => {
+        const values = [
+            approval.employee_name,
+            approval.supervisor_name,
+            approval.approver_name,
+            approval.violation_details,
+            ...coachingDisciplinaryActions(approval).map(action => action.name),
+        ];
+        return values.some(value => String(value ?? '').toLowerCase().includes(query));
+    });
+});
 
 function normalizeJustAcademyHomeSchedules(raw) {
     if (!raw) return { participant: [], trainer: [] };
@@ -7618,13 +7645,125 @@ watch(locale, () => {
                             </div>
                             
                             <div v-if="pendingCoachingApprovals.length > 3" class="text-center pt-2">
-                                <button class="text-sm text-blue-500 hover:text-blue-700 font-medium">
+                                <button type="button" @click="openAllCoachingApprovalsModal" class="text-sm text-blue-500 hover:text-blue-700 font-medium">
                                     Lihat {{ pendingCoachingApprovals.length - 3 }} coaching lainnya...
                                 </button>
                             </div>
                         </div>
                     </div>
                 </div>
+
+                <!-- Modal seluruh approval coaching tetap terbuka setelah memproses sebagian item. -->
+                <Teleport to="body">
+                    <div v-if="showAllCoachingApprovalsModal"
+                         class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60]"
+                         role="dialog" aria-modal="true" aria-label="Semua Coaching Menunggu Persetujuan"
+                         @click.self="showAllCoachingApprovalsModal = false"
+                         @keydown.esc="showAllCoachingApprovalsModal = false">
+                        <div class="rounded-lg p-4 sm:p-6 w-full max-w-4xl mx-4 max-h-[90vh] overflow-y-auto"
+                             :class="isNight ? 'bg-slate-800 text-white' : 'bg-white text-slate-800'">
+                            <div class="flex items-center justify-between mb-4">
+                                <h3 class="text-lg font-medium">
+                                    <i class="fa-solid fa-clipboard-check mr-2 text-blue-500"></i>
+                                    Semua Coaching Menunggu Persetujuan
+                                </h3>
+                                <button type="button" aria-label="Tutup" @click="showAllCoachingApprovalsModal = false"
+                                        class="text-gray-400 hover:text-gray-600">
+                                    <i class="fa-solid fa-times text-xl"></i>
+                                </button>
+                            </div>
+
+                            <div class="mb-4 p-4 rounded-lg" :class="isNight ? 'bg-slate-700' : 'bg-gray-50'">
+                                <label for="coaching-approval-search" class="block text-xs font-medium mb-1">Cari</label>
+                                <input id="coaching-approval-search" v-model="coachingSearchQuery" type="text"
+                                       placeholder="Nama karyawan, supervisor, pelanggaran, atau tindakan disipliner"
+                                       class="w-full px-3 py-2 border rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                                       :class="isNight ? 'bg-slate-600 border-slate-500 text-white' : 'bg-white border-gray-300 text-gray-900'" />
+                            </div>
+
+                            <div v-if="loadingCoachingApprovals" class="text-sm mb-3" :class="isNight ? 'text-slate-300' : 'text-slate-600'">
+                                Memuat data coaching...
+                            </div>
+
+                            <div v-if="filteredCoachingApprovals.length === 0" class="text-center py-10">
+                                <p :class="isNight ? 'text-slate-300' : 'text-gray-600'">
+                                    {{ pendingCoachingApprovals.length === 0 ? 'Tidak ada Coaching pending' : 'Tidak ada Coaching yang sesuai dengan pencarian' }}
+                                </p>
+                            </div>
+                            <div v-else class="space-y-3">
+                                <div class="text-sm mb-1" :class="isNight ? 'text-slate-300' : 'text-gray-600'">
+                                    Menampilkan {{ filteredCoachingApprovals.length }} dari {{ pendingCoachingApprovals.length }} Coaching
+                                </div>
+                                <div v-for="approval in filteredCoachingApprovals" :key="'all-coaching-' + approval.id"
+                                     class="p-3 rounded-lg border"
+                                     :class="isNight ? 'bg-slate-700/50 border-slate-600' : 'bg-blue-50 border-blue-200'">
+                                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                        <div class="font-medium text-sm">{{ approval.employee_name }}</div>
+                                        <div class="flex items-center gap-2">
+                                            <span class="text-xs px-2 py-1 rounded-full"
+                                                  :class="isNight ? 'bg-blue-700 text-blue-200' : 'bg-blue-100 text-blue-800'">
+                                                Level {{ approval.approval_level }}
+                                            </span>
+                                            <span class="text-xs text-blue-500 font-medium">
+                                                <i class="fa fa-user-check mr-1"></i>{{ approval.approver_name || 'Approval' }}
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div class="text-xs space-y-1 mb-3" :class="isNight ? 'text-slate-300' : 'text-slate-600'">
+                                        <div class="flex justify-between gap-2">
+                                            <span>Tanggal Pelanggaran:</span>
+                                            <span>{{ formatSanctionDate(approval.violation_date) }}</span>
+                                        </div>
+                                        <div class="flex justify-between gap-2">
+                                            <span>Supervisor:</span>
+                                            <span>{{ approval.supervisor_name }}</span>
+                                        </div>
+                                    </div>
+                                    <div class="text-xs mb-3 p-2 rounded border"
+                                         :class="isNight ? 'bg-orange-900/30 border-orange-700 text-orange-100' : 'bg-orange-50 border-orange-200 text-orange-800'">
+                                        <span class="font-semibold">Tindakan Disipliner:</span>
+                                        <template v-if="coachingDisciplinaryActions(approval).length > 0">
+                                            <div v-for="(action, index) in coachingDisciplinaryActions(approval)" :key="index" class="mt-1">
+                                                <span class="font-semibold">{{ action.name }}</span>
+                                                <span v-if="action.effective_date || action.end_date" class="ml-1">
+                                                    ({{ formatSanctionDate(action.effective_date) }} s/d {{ formatSanctionDate(action.end_date) }})
+                                                </span>
+                                                <div v-if="action.remarks" class="mt-1">Keterangan: {{ action.remarks }}</div>
+                                            </div>
+                                        </template>
+                                        <span v-else class="ml-1">Tidak ada</span>
+                                    </div>
+                                    <div class="text-xs mb-3 whitespace-pre-line break-words" :class="isNight ? 'text-slate-300' : 'text-slate-600'">
+                                        <span class="font-medium">Detail:</span>
+                                        <div class="mt-1">{{ approval.violation_details }}</div>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <button type="button" @click="approveCoaching(approval.coaching_id, approval.id)"
+                                                class="px-3 py-1 text-xs rounded-full bg-green-500 hover:bg-green-600 text-white transition-colors">
+                                            <i class="fa-solid fa-check mr-1"></i>Setujui
+                                        </button>
+                                        <button type="button" @click="rejectCoaching(approval.coaching_id, approval.id)"
+                                                class="px-3 py-1 text-xs rounded-full bg-red-500 hover:bg-red-600 text-white transition-colors">
+                                            <i class="fa-solid fa-times mr-1"></i>Tolak
+                                        </button>
+                                        <a :href="`/coaching/${approval.coaching_id}`" target="_blank" rel="noopener"
+                                           class="ml-auto text-xs text-blue-500 hover:text-blue-700 font-medium">
+                                            Lihat Detail
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="flex justify-end mt-6 pt-4 border-t" :class="isNight ? 'border-slate-600' : 'border-gray-200'">
+                                <button type="button" @click="showAllCoachingApprovalsModal = false"
+                                        class="px-4 py-2 border rounded-md transition-colors"
+                                        :class="isNight ? 'text-slate-300 border-slate-600 hover:bg-slate-700' : 'text-gray-600 border-gray-300 hover:bg-gray-50'">
+                                    Tutup
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </Teleport>
 
                 <!-- Purchase Requisition Approval Section -->
                 <div v-if="prApprovalCount > 0" class="flex-shrink-0 mb-4">
