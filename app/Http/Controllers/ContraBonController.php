@@ -1139,6 +1139,9 @@ class ContraBonController extends Controller
 
         DB::beginTransaction();
         try {
+            // Cegah item retail yang sama dibuatkan Contra Bon lebih dari sekali.
+            $this->validateRetailContraBonItems($request);
+
             $sourceType = $request->input('source_type', 'purchase_order');
             $sourceId = $request->input('source_id');
             $supplierId = null;
@@ -3214,6 +3217,333 @@ class ContraBonController extends Controller
     /**
      * Daftar ringkas Retail Food (tanpa line items) + pagination.
      */
+    /**
+     * Tentukan tabel dan kolom penghubung untuk Retail Food outlet atau warehouse.
+     */
+    private function retailContraBonConfig(string $type): array
+    {
+        if ($type === 'warehouse_retail_food') {
+            return [
+                'main' => 'retail_warehouse_food',
+                'alias' => 'rwf',
+                'items' => 'retail_warehouse_food_items',
+                'parent' => 'retail_warehouse_food_id',
+                'ref' => 'warehouse_retail_food_item_id',
+            ];
+        }
+
+        return [
+            'main' => 'retail_food',
+            'alias' => 'rf',
+            'items' => 'retail_food_items',
+            'parent' => 'retail_food_id',
+            'ref' => 'retail_food_item_id',
+        ];
+    }
+
+    /**
+     * Cari Contra Bon lama yang tidak mencatat item retail asal.
+     * Transaksi seperti ini tidak dibuka kembali untuk mencegah penagihan ganda.
+     */
+    private function legacyRetailContraBonSourceIds(string $type, array $sourceIds, ?int $excludeContraBonId = null): array
+    {
+        if (!$sourceIds) {
+            return [];
+        }
+
+        $sources = DB::table('food_contra_bon_sources')
+            ->where('source_type', $type)
+            ->whereIn('source_id', $sourceIds)
+            ->when($excludeContraBonId !== null, fn ($q) => $q->where('contra_bon_id', '!=', $excludeContraBonId))
+            ->get(['source_id', 'contra_bon_id']);
+        if ($sources->isEmpty()) {
+            return [];
+        }
+
+        // Baca langsung berdasarkan Contra Bon terkait agar tidak memindai berulang kali.
+        $items = DB::table('food_contra_bon_items')
+            ->whereIn('contra_bon_id', $sources->pluck('contra_bon_id')->unique()->values()->all())
+            ->get(['contra_bon_id', 'retail_food_item_id', 'warehouse_retail_food_item_id', 'gr_item_id', 'po_item_id'])
+            ->groupBy('contra_bon_id');
+
+        $legacy = [];
+        foreach ($sources as $source) {
+            $contraBonItems = $items->get($source->contra_bon_id, collect());
+            $hasUnlinkedItem = $contraBonItems->contains(function ($item) {
+                return $item->retail_food_item_id === null
+                    && $item->warehouse_retail_food_item_id === null
+                    && $item->gr_item_id === null
+                    && $item->po_item_id === null;
+            });
+            if ($contraBonItems->isEmpty() || $hasUnlinkedItem) {
+                $legacy[] = (int) $source->source_id;
+            }
+        }
+
+        return array_values(array_unique($legacy));
+    }
+
+    /**
+     * Tampilkan transaksi retail yang belum memiliki Contra Bon atau masih
+     * mempunyai item yang belum dimasukkan ke Contra Bon sebelumnya.
+     */
+    private function applyAvailableRetailContraBon($query, string $type, ?int $sourceId = null): void
+    {
+        $cfg = $this->retailContraBonConfig($type);
+        $parentId = $cfg['alias'] . '.id';
+
+        // Cari sisa item hanya dari transaksi yang sudah memiliki Contra Bon,
+        // agar daftar utama tetap secepat pemeriksaan sebelumnya.
+        $partialIds = DB::table('food_contra_bon_sources as partial_src')
+            ->join($cfg['items'] . ' as remaining_item', 'remaining_item.' . $cfg['parent'], '=', 'partial_src.source_id')
+            ->leftJoin('food_contra_bon_items as used_item', 'used_item.' . $cfg['ref'], '=', 'remaining_item.id')
+            ->where('partial_src.source_type', $type)
+            ->whereNull('used_item.id')
+            ->when($sourceId !== null, fn ($q) => $q->where('partial_src.source_id', $sourceId))
+            ->distinct()
+            ->pluck('partial_src.source_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        if ($partialIds) {
+            $legacyIds = [];
+            foreach (array_chunk($partialIds, 1000) as $chunk) {
+                $legacyIds = array_merge($legacyIds, $this->legacyRetailContraBonSourceIds($type, $chunk));
+            }
+            $partialIds = array_values(array_diff($partialIds, $legacyIds));
+        }
+
+        $query->where(function ($available) use ($cfg, $type, $parentId, $partialIds) {
+            $available->whereNotExists(function ($used) use ($type, $parentId) {
+                $used->select(DB::raw(1))
+                    ->from('food_contra_bon_sources as cbs')
+                    ->whereColumn('cbs.source_id', $parentId)
+                    ->where('cbs.source_type', $type);
+            });
+
+            // Transaksi yang dihapus tidak dibuka kembali.
+            if ($partialIds) {
+                $available->orWhere(function ($partial) use ($cfg, $parentId, $partialIds) {
+                    $partial->whereNull($cfg['alias'] . '.deleted_at')
+                        ->whereIn($parentId, $partialIds);
+                });
+            }
+        });
+    }
+
+    /**
+     * Ambil ID baris item yang sudah masuk Contra Bon dari daftar item retail.
+     */
+    private function usedRetailContraBonItemIds($itemIds, string $type): array
+    {
+        $cfg = $this->retailContraBonConfig($type);
+        $used = [];
+        foreach (collect($itemIds)->unique()->values()->chunk(1000) as $chunk) {
+            $rows = DB::table('food_contra_bon_items')
+                ->whereIn($cfg['ref'], $chunk->all())
+                ->pluck($cfg['ref']);
+            foreach ($rows as $id) {
+                $used[(int) $id] = true;
+            }
+        }
+        return $used;
+    }
+
+    /**
+     * Buang item yang sudah dibuat Contra Bon dari transaksi yang pernah dipakai.
+     * Transaksi yang belum pernah dipakai mempertahankan seluruh itemnya.
+     */
+    private function filterRemainingRetailContraBonItems($items, string $type)
+    {
+        $cfg = $this->retailContraBonConfig($type);
+        $items = collect($items);
+        if ($items->isEmpty()) {
+            return $items;
+        }
+
+        $sourceIds = $items->pluck($cfg['parent'])->unique()->values()->all();
+        $usedSources = DB::table('food_contra_bon_sources')
+            ->where('source_type', $type)
+            ->whereIn('source_id', $sourceIds)
+            ->pluck('source_id')
+            ->mapWithKeys(fn ($id) => [(int) $id => true]);
+
+        if ($usedSources->isEmpty()) {
+            return $items;
+        }
+
+        $candidateIds = $items
+            ->filter(fn ($item) => $usedSources->has((int) $item->{$cfg['parent']}))
+            ->pluck('id');
+        $usedItems = $this->usedRetailContraBonItemIds($candidateIds, $type);
+
+        return $items->filter(function ($item) use ($cfg, $usedSources, $usedItems) {
+            return !$usedSources->has((int) $item->{$cfg['parent']})
+                || !isset($usedItems[(int) $item->id]);
+        })->values();
+    }
+
+    /**
+     * Ubah total transaksi parsial menjadi nilai item yang masih tersisa.
+     */
+    private function applyRemainingRetailContraBonTotals($rows, string $type): void
+    {
+        $cfg = $this->retailContraBonConfig($type);
+        $rows = collect($rows);
+        if ($rows->isEmpty()) {
+            return;
+        }
+
+        $sourceIds = $rows->pluck($cfg['parent'])->all();
+        $usedSources = DB::table('food_contra_bon_sources')
+            ->where('source_type', $type)
+            ->whereIn('source_id', $sourceIds)
+            ->pluck('source_id')
+            ->unique()
+            ->values();
+        if ($usedSources->isEmpty()) {
+            return;
+        }
+
+        $items = DB::table($cfg['items'])
+            ->whereIn($cfg['parent'], $usedSources->all())
+            ->get(['id', $cfg['parent'], 'subtotal']);
+        $remaining = $this->filterRemainingRetailContraBonItems($items, $type)
+            ->groupBy($cfg['parent']);
+
+        $partialIds = $usedSources->mapWithKeys(fn ($id) => [(int) $id => true]);
+        foreach ($rows as $row) {
+            $id = (int) $row->{$cfg['parent']};
+            if ($partialIds->has($id)) {
+                $row->total_amount = number_format(
+                    (float) $remaining->get($id, collect())->sum('subtotal'),
+                    2,
+                    '.',
+                    ''
+                );
+            }
+        }
+    }
+
+    /**
+     * Kunci transaksi retail dan cegah item yang sama masuk ke lebih dari satu Contra Bon.
+     * Saat edit, item yang sudah ada pada Contra Bon tersebut tetap boleh disimpan.
+     */
+    private function validateRetailContraBonItems(Request $request, ?int $currentContraBonId = null): void
+    {
+        $sources = $request->input('sources', []);
+        if (is_string($sources)) {
+            $decoded = json_decode($sources, true);
+            $sources = is_array($decoded) ? $decoded : [];
+        }
+        if (!is_array($sources)) {
+            $sources = [];
+        }
+
+        $requestItems = $request->input('items', []);
+        foreach (['retail_food', 'warehouse_retail_food'] as $type) {
+            $cfg = $this->retailContraBonConfig($type);
+            $sourceIds = [];
+
+            if ($request->input('source_type') === $type && is_numeric($request->input('source_id'))) {
+                $sourceIds[] = (int) $request->input('source_id');
+            }
+            foreach ($sources as $source) {
+                if (is_array($source)
+                    && ($source['source_type'] ?? $request->input('source_type')) === $type
+                    && isset($source['source_id'])
+                    && is_numeric($source['source_id'])) {
+                    $sourceIds[] = (int) $source['source_id'];
+                }
+            }
+
+            $itemIds = [];
+            foreach ($requestItems as $item) {
+                if (is_array($item) && isset($item[$cfg['ref']]) && is_numeric($item[$cfg['ref']])) {
+                    $itemIds[] = (int) $item[$cfg['ref']];
+                }
+            }
+            $itemIds = array_values(array_unique($itemIds));
+
+            $sourceItems = $itemIds
+                ? DB::table($cfg['items'])->whereIn('id', $itemIds)->get()
+                : collect();
+            foreach ($sourceItems as $sourceItem) {
+                $sourceIds[] = (int) $sourceItem->{$cfg['parent']};
+            }
+
+            $sourceIds = array_values(array_unique($sourceIds));
+            if (!$sourceIds) {
+                continue;
+            }
+            sort($sourceIds);
+
+            // Urutan kunci yang konsisten mencegah dua penyimpanan bersamaan memakai item yang sama.
+            DB::table($cfg['main'])->whereIn('id', $sourceIds)->orderBy('id')->lockForUpdate()->get(['id']);
+
+            $existingItems = collect();
+            if ($currentContraBonId !== null) {
+                $existingItems = DB::table('food_contra_bon_items')
+                    ->where('contra_bon_id', $currentContraBonId)
+                    ->pluck($cfg['ref'])
+                    ->filter()
+                    ->map(fn ($id) => (int) $id);
+            }
+
+            if ($itemIds) {
+                $conflicts = DB::table('food_contra_bon_items')
+                    ->whereIn($cfg['ref'], $itemIds)
+                    ->when($currentContraBonId !== null, fn ($q) => $q->where('contra_bon_id', '!=', $currentContraBonId))
+                    ->lockForUpdate()
+                    ->pluck($cfg['ref'])
+                    ->map(fn ($id) => (int) $id)
+                    ->unique();
+
+                foreach ($conflicts as $conflictId) {
+                    // Data lama yang sudah duplikat tetap dapat diedit tanpa menambah item duplikat baru.
+                    if ($currentContraBonId !== null && $existingItems->contains($conflictId)) {
+                        continue;
+                    }
+                    $sourceItem = $sourceItems->firstWhere('id', $conflictId);
+                    $name = $sourceItem->item_name ?? ('#' . $conflictId);
+                    throw new \Exception("Item {$name} sudah dibuat Contra Bon. Silakan muat ulang dan pilih item yang tersisa.");
+                }
+            }
+
+            // Cegah pembukaan kembali transaksi lama yang item Contra Bon-nya tidak memiliki referensi.
+            $legacySources = collect($this->legacyRetailContraBonSourceIds($type, $sourceIds, $currentContraBonId));
+
+            foreach ($sourceItems as $sourceItem) {
+                $parent = (int) $sourceItem->{$cfg['parent']};
+                if ($legacySources->contains($parent)
+                    && !($currentContraBonId !== null && $existingItems->contains((int) $sourceItem->id))) {
+                    throw new \Exception("Item {$sourceItem->item_name} berasal dari transaksi yang sudah memiliki Contra Bon lama. Periksa Contra Bon sebelumnya.");
+                }
+            }
+
+            // Jika klien tidak mengirim referensi item, jangan izinkan pembuatan ulang
+            // dari transaksi yang sudah memiliki Contra Bon karena sisa item tidak dapat dipastikan.
+            if ($currentContraBonId === null) {
+                foreach ($requestItems as $item) {
+                    if (!is_array($item)) {
+                        continue;
+                    }
+                    $itemType = $item['source_type'] ?? $request->input('source_type');
+                    if ($itemType !== $type || (isset($item[$cfg['ref']]) && is_numeric($item[$cfg['ref']]))) {
+                        continue;
+                    }
+                    $parent = isset($item['source_id']) && is_numeric($item['source_id'])
+                        ? (int) $item['source_id']
+                        : (is_numeric($request->input('source_id')) ? (int) $request->input('source_id') : null);
+                    if ($parent && DB::table('food_contra_bon_sources')
+                        ->where('source_type', $type)->where('source_id', $parent)->exists()) {
+                        throw new \Exception('Transaksi retail ini sudah memiliki Contra Bon. Silakan muat ulang dan pilih item yang tersisa.');
+                    }
+                }
+            }
+        }
+    }
+
     private function getRetailFoodContraBonListOnly(Request $request)
     {
         $perPage = min(max((int) $request->get('per_page', 50), 1), 100);
@@ -3230,11 +3560,8 @@ class ContraBonController extends Controller
             ->leftJoin('warehouse_outlets as wo', 'rf.warehouse_outlet_id', '=', 'wo.id')
             ->where('rf.payment_method', 'contra_bon')
             ->where('rf.status', 'approved')
-            ->whereNotExists(function ($query) {
-                $query->select(\DB::raw(1))
-                    ->from('food_contra_bon_sources as cbs')
-                    ->whereColumn('cbs.source_id', 'rf.id')
-                    ->where('cbs.source_type', 'retail_food');
+            ->where(function ($availableRetail) {
+                $this->applyAvailableRetailContraBon($availableRetail, 'retail_food');
             })
             ->whereExists(function ($query) {
                 $query->select(\DB::raw(1))
@@ -3281,6 +3608,7 @@ class ContraBonController extends Controller
             ->get();
 
         $result = [];
+        $this->applyRemainingRetailContraBonTotals($retailFoods, 'retail_food');
         foreach ($retailFoods as $row) {
             $result[] = [
                 'retail_food_id' => $row->retail_food_id,
@@ -3327,11 +3655,8 @@ class ContraBonController extends Controller
                 ->leftJoin('warehouse_outlets as wo', 'rf.warehouse_outlet_id', '=', 'wo.id')
                 ->where('rf.payment_method', 'contra_bon')
                 ->where('rf.status', 'approved')
-                ->whereNotExists(function ($query) {
-                    $query->select(\DB::raw(1))
-                        ->from('food_contra_bon_sources as cbs')
-                        ->whereColumn('cbs.source_id', 'rf.id')
-                        ->where('cbs.source_type', 'retail_food');
+                ->where(function ($availableRetail) {
+                    $this->applyAvailableRetailContraBon($availableRetail, 'retail_food');
                 })
                 ->select(
                     'rf.id as retail_food_id',
@@ -3378,6 +3703,11 @@ class ContraBonController extends Controller
                 )
                 ->get()
                 ->groupBy('retail_food_id');
+
+            // Hanya kirim item yang belum dimasukkan ke Contra Bon.
+            $allItems = $this->filterRemainingRetailContraBonItems($allItems->flatten(1), 'retail_food')
+                ->groupBy('retail_food_id');
+            $this->applyRemainingRetailContraBonTotals($retailFoods, 'retail_food');
 
             // Build result array
             $result = [];
@@ -3427,11 +3757,8 @@ class ContraBonController extends Controller
                 ->where('rf.id', $id)
                 ->where('rf.payment_method', 'contra_bon')
                 ->where('rf.status', 'approved')
-                ->whereNotExists(function ($query) {
-                    $query->select(\DB::raw(1))
-                        ->from('food_contra_bon_sources as cbs')
-                        ->whereColumn('cbs.source_id', 'rf.id')
-                        ->where('cbs.source_type', 'retail_food');
+                ->where(function ($availableRetail) use ($id) {
+                    $this->applyAvailableRetailContraBon($availableRetail, 'retail_food', $id);
                 })
                 ->select(
                     'rf.id as retail_food_id',
@@ -3470,6 +3797,10 @@ class ContraBonController extends Controller
                     'u.id as unit_id'
                 )
                 ->get();
+
+            // Sembunyikan item yang sudah dibuat Contra Bon sebelumnya.
+            $items = $this->filterRemainingRetailContraBonItems($items, 'retail_food');
+            $this->applyRemainingRetailContraBonTotals([$row], 'retail_food');
 
             if ($items->isEmpty()) {
                 return response()->json(['error' => 'Tidak ada item untuk Retail Food ini'], 422);
@@ -3514,11 +3845,8 @@ class ContraBonController extends Controller
             ->leftJoin('warehouse_division as wd', 'rwf.warehouse_division_id', '=', 'wd.id')
             ->where('rwf.payment_method', 'contra_bon')
             ->where('rwf.status', 'approved')
-            ->whereNotExists(function ($query) {
-                $query->select(\DB::raw(1))
-                    ->from('food_contra_bon_sources as cbs')
-                    ->whereColumn('cbs.source_id', 'rwf.id')
-                    ->where('cbs.source_type', 'warehouse_retail_food');
+            ->where(function ($availableRetail) {
+                $this->applyAvailableRetailContraBon($availableRetail, 'warehouse_retail_food');
             })
             ->whereExists(function ($query) {
                 $query->select(\DB::raw(1))
@@ -3565,6 +3893,7 @@ class ContraBonController extends Controller
             ->get();
 
         $result = [];
+        $this->applyRemainingRetailContraBonTotals($warehouseRetailFoods, 'warehouse_retail_food');
         foreach ($warehouseRetailFoods as $row) {
             $result[] = [
                 'retail_warehouse_food_id' => $row->retail_warehouse_food_id,
@@ -3611,11 +3940,8 @@ class ContraBonController extends Controller
                 ->leftJoin('warehouse_division as wd', 'rwf.warehouse_division_id', '=', 'wd.id')
                 ->where('rwf.payment_method', 'contra_bon')
                 ->where('rwf.status', 'approved')
-                ->whereNotExists(function ($query) {
-                    $query->select(\DB::raw(1))
-                        ->from('food_contra_bon_sources as cbs')
-                        ->whereColumn('cbs.source_id', 'rwf.id')
-                        ->where('cbs.source_type', 'warehouse_retail_food');
+                ->where(function ($availableRetail) {
+                    $this->applyAvailableRetailContraBon($availableRetail, 'warehouse_retail_food');
                 })
                 ->select(
                     'rwf.id as retail_warehouse_food_id',
@@ -3662,6 +3988,11 @@ class ContraBonController extends Controller
                 )
                 ->get()
                 ->groupBy('retail_warehouse_food_id');
+
+            // Hanya kirim item yang belum dimasukkan ke Contra Bon.
+            $allItems = $this->filterRemainingRetailContraBonItems($allItems->flatten(1), 'warehouse_retail_food')
+                ->groupBy('retail_warehouse_food_id');
+            $this->applyRemainingRetailContraBonTotals($warehouseRetailFoods, 'warehouse_retail_food');
 
             // Build result array
             $result = [];
@@ -3711,11 +4042,8 @@ class ContraBonController extends Controller
                 ->where('rwf.id', $id)
                 ->where('rwf.payment_method', 'contra_bon')
                 ->where('rwf.status', 'approved')
-                ->whereNotExists(function ($query) {
-                    $query->select(\DB::raw(1))
-                        ->from('food_contra_bon_sources as cbs')
-                        ->whereColumn('cbs.source_id', 'rwf.id')
-                        ->where('cbs.source_type', 'warehouse_retail_food');
+                ->where(function ($availableRetail) use ($id) {
+                    $this->applyAvailableRetailContraBon($availableRetail, 'warehouse_retail_food', $id);
                 })
                 ->select(
                     'rwf.id as retail_warehouse_food_id',
@@ -3754,6 +4082,10 @@ class ContraBonController extends Controller
                     'u.id as unit_id'
                 )
                 ->get();
+
+            // Sembunyikan item yang sudah dibuat Contra Bon sebelumnya.
+            $items = $this->filterRemainingRetailContraBonItems($items, 'warehouse_retail_food');
+            $this->applyRemainingRetailContraBonTotals([$row], 'warehouse_retail_food');
 
             if ($items->isEmpty()) {
                 return response()->json(['error' => 'Tidak ada item untuk transaksi ini'], 422);
@@ -4124,6 +4456,9 @@ class ContraBonController extends Controller
 
         DB::beginTransaction();
         try {
+            // Cegah edit menambahkan item yang sudah dipakai Contra Bon lain.
+            $this->validateRetailContraBonItems($request, (int) $contraBon->id);
+
             // Simpan kondisi sebelum item dan total diganti.
             $oldSnapshot = $this->contraBonActivitySnapshot($contraBon);
 
