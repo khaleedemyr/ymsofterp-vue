@@ -821,7 +821,7 @@ function formatDate(dateString) {
       </div>
 
       <!-- Statistics Cards -->
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
         <!-- Total Member -->
         <div class="bg-white rounded-xl shadow-lg p-4 border-l-4 border-blue-500">
           <div class="flex items-center">
@@ -831,32 +831,6 @@ function formatDate(dateString) {
             <div class="ml-4">
               <p class="text-sm text-gray-600">Total Member</p>
               <p class="text-2xl font-bold text-gray-800">{{ formatNumber(stats.total_members) }}</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Member Aktif -->
-        <div class="bg-white rounded-xl shadow-lg p-4 border-l-4 border-green-500">
-          <div class="flex items-center">
-            <div class="p-2 bg-green-100 rounded-lg">
-              <i class="fa-solid fa-user-check text-green-600 text-xl"></i>
-            </div>
-            <div class="ml-4">
-              <p class="text-sm text-gray-600">Member Aktif</p>
-              <p class="text-2xl font-bold text-gray-800">{{ formatNumber(stats.active_members) }}</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Member Nonaktif -->
-        <div class="bg-white rounded-xl shadow-lg p-4 border-l-4 border-orange-500">
-          <div class="flex items-center">
-            <div class="p-2 bg-orange-100 rounded-lg">
-              <i class="fa-solid fa-user-clock text-orange-600 text-xl"></i>
-            </div>
-            <div class="ml-4">
-              <p class="text-sm text-gray-600">Member Nonaktif</p>
-              <p class="text-2xl font-bold text-gray-800">{{ formatNumber(stats.inactive_members) }}</p>
             </div>
           </div>
         </div>
@@ -917,7 +891,7 @@ function formatDate(dateString) {
         </div>
       </div>
 
-      <!-- Segmen transaksi. Kartu ini terpisah dari Member Aktif, yang tetap berarti status akun. -->
+      <!-- Segmen transaksi berdasarkan transaksi paid terakhir dan spending. -->
       <div class="mb-6">
         <div class="flex items-end justify-between gap-3 mb-3">
           <div>
