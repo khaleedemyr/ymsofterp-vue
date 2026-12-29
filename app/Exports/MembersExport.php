@@ -3,6 +3,7 @@
 namespace App\Exports;
 
 use App\Models\MemberAppsMember;
+use App\Services\MemberSegmentService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Concerns\FromCollection;
@@ -41,6 +42,10 @@ class MembersExport implements FromCollection, WithHeadings, WithMapping, WithSt
             } elseif ($this->filters['status'] === 'inactive') {
                 $query->where('is_active', false);
             }
+        }
+
+        if (!empty($this->filters['segment'])) {
+            app(MemberSegmentService::class)->applyFilter($query, $this->filters['segment']);
         }
 
         if (!empty($this->filters['tier'])) {
@@ -149,12 +154,18 @@ class MembersExport implements FromCollection, WithHeadings, WithMapping, WithSt
             }
         }
 
-        return $members->map(function ($member) use ($spendingLastYearByMemberId, $totalSpendingByMemberId, $lastSpendingByMemberId) {
+        $segmentService = app(MemberSegmentService::class);
+
+        return $members->map(function ($member) use ($spendingLastYearByMemberId, $totalSpendingByMemberId, $lastSpendingByMemberId, $segmentService) {
             $memberId = $member->member_id;
             $member->point_balance = (float) ($member->just_points ?? 0);
             $member->spending_last_year = (float) ($spendingLastYearByMemberId[$memberId] ?? 0);
             $member->total_spending_amount = (float) ($totalSpendingByMemberId[$memberId] ?? 0);
             $member->last_spending_data = $lastSpendingByMemberId[$memberId] ?? null;
+            $segment = $segmentService->describe($member->member_id, $member->created_at);
+            $member->segment_label = $segment['segment_label'];
+            $member->segment_criteria = $segment['segment_criteria'];
+            $member->is_high_value = $segment['is_high_value'];
             return $member;
         });
     }
@@ -167,6 +178,9 @@ class MembersExport implements FromCollection, WithHeadings, WithMapping, WithSt
             'Email',
             'No Telepon',
             'Status',
+            'Segmen',
+            'Kriteria Segmen',
+            'High Value',
             'Tier',
             'Saldo Point',
             'Total Spending',
@@ -188,6 +202,9 @@ class MembersExport implements FromCollection, WithHeadings, WithMapping, WithSt
             $member->email,
             $member->mobile_phone,
             $member->is_active ? 'Aktif' : 'Nonaktif',
+            $member->segment_label ?? '-',
+            $member->segment_criteria ?? '-',
+            !empty($member->is_high_value) ? 'Ya' : 'Tidak',
             ucfirst(strtolower($member->member_level ?? 'silver')),
             number_format((float) ($member->point_balance ?? 0), 0, ',', '.'),
             number_format((float) ($member->total_spending_amount ?? 0), 0, ',', '.'),
@@ -214,14 +231,17 @@ class MembersExport implements FromCollection, WithHeadings, WithMapping, WithSt
             'C' => 28,
             'D' => 18,
             'E' => 12,
-            'F' => 12,
-            'G' => 14,
-            'H' => 18,
-            'I' => 24,
-            'J' => 16,
-            'K' => 24,
-            'L' => 20,
-            'M' => 20,
+            'F' => 14,
+            'G' => 32,
+            'H' => 12,
+            'I' => 12,
+            'J' => 14,
+            'K' => 18,
+            'L' => 24,
+            'M' => 16,
+            'N' => 24,
+            'O' => 20,
+            'P' => 20,
         ];
     }
 }

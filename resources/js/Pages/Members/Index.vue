@@ -15,6 +15,7 @@ const props = defineProps({
 
 const search = ref(props.filters?.search || '');
 const statusFilter = ref(props.filters?.status || '');
+const segmentFilter = ref(props.filters?.segment || '');
 const pointBalanceFilter = ref(props.filters?.point_balance || '');
 const perPageFilter = ref(props.filters?.per_page || '15');
 
@@ -74,6 +75,7 @@ const debouncedSearch = debounce(() => {
   router.get('/members', {
     search: search.value,
     status: statusFilter.value,
+    segment: segmentFilter.value,
     point_balance: pointBalanceFilter.value,
     per_page: perPageFilter.value,
   }, { preserveState: true, replace: true });
@@ -142,6 +144,7 @@ function escapeHtml(value) {
 async function exportMembers() {
   const currentSearch = search.value || '';
   const currentStatus = statusFilter.value || '';
+  const currentSegment = segmentFilter.value || '';
   const currentPointBalance = pointBalanceFilter.value || '';
   const currentTier = props.filters?.tier || '';
 
@@ -159,6 +162,18 @@ async function exportMembers() {
             <option value="" ${currentStatus === '' ? 'selected' : ''}>Semua Status</option>
             <option value="active" ${currentStatus === 'active' ? 'selected' : ''}>Aktif</option>
             <option value="inactive" ${currentStatus === 'inactive' ? 'selected' : ''}>Tidak Aktif</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm font-semibold mb-1 text-slate-700">Segmen</label>
+          <select id="export-segment" style="width:100%;height:42px;border:1px solid #cbd5e1;border-radius:10px;padding:0 12px;font-size:14px;background:#fff;">
+            <option value="" ${currentSegment === '' ? 'selected' : ''}>Semua Segmen</option>
+            <option value="active" ${currentSegment === 'active' ? 'selected' : ''}>Active</option>
+            <option value="at_risk" ${currentSegment === 'at_risk' ? 'selected' : ''}>At Risk</option>
+            <option value="dormant" ${currentSegment === 'dormant' ? 'selected' : ''}>Dormant</option>
+            <option value="lost" ${currentSegment === 'lost' ? 'selected' : ''}>Lost</option>
+            <option value="high_value" ${currentSegment === 'high_value' ? 'selected' : ''}>High Value</option>
+            <option value="new_no_txn" ${currentSegment === 'new_no_txn' ? 'selected' : ''}>Baru, belum transaksi</option>
           </select>
         </div>
         <div>
@@ -208,6 +223,7 @@ async function exportMembers() {
     preConfirm: () => ({
       search: document.getElementById('export-search')?.value || '',
       status: document.getElementById('export-status')?.value || '',
+      segment: document.getElementById('export-segment')?.value || '',
       point_balance: document.getElementById('export-point-balance')?.value || '',
       tier: document.getElementById('export-tier')?.value || '',
       export_limit: document.getElementById('export-limit')?.value || '1000',
@@ -247,6 +263,7 @@ function changeSort(sortField) {
   router.get('/members', {
     search: search.value,
     status: statusFilter.value,
+    segment: segmentFilter.value,
     point_balance: pointBalanceFilter.value,
     per_page: perPageFilter.value,
     sort: sortField,
@@ -254,14 +271,28 @@ function changeSort(sortField) {
   }, { preserveState: true, replace: true });
 }
 
-watch([statusFilter, pointBalanceFilter, perPageFilter], () => {
+watch([statusFilter, segmentFilter, pointBalanceFilter, perPageFilter], () => {
   router.get('/members', {
     search: search.value,
     status: statusFilter.value,
+    segment: segmentFilter.value,
     point_balance: pointBalanceFilter.value,
     per_page: perPageFilter.value,
   }, { preserveState: true, replace: true });
 });
+
+// Klik kartu segmen menyaring daftar. Klik ulang menghapus filter.
+function filterBySegment(segment) {
+  segmentFilter.value = segmentFilter.value === segment ? '' : segment;
+}
+
+function segmentBadgeClass(segment) {
+  if (segment === 'active') return 'bg-green-100 text-green-800';
+  if (segment === 'at_risk') return 'bg-amber-100 text-amber-800';
+  if (segment === 'dormant') return 'bg-orange-100 text-orange-800';
+  if (segment === 'lost') return 'bg-red-100 text-red-800';
+  return 'bg-slate-100 text-slate-700';
+}
 
 
 
@@ -886,12 +917,62 @@ function formatDate(dateString) {
         </div>
       </div>
 
+      <!-- Segmen transaksi. Kartu ini terpisah dari Member Aktif, yang tetap berarti status akun. -->
+      <div class="mb-6">
+        <div class="flex items-end justify-between gap-3 mb-3">
+          <div>
+            <h2 class="text-lg font-bold text-gray-800">Segmen Member</h2>
+            <p class="text-sm text-gray-500">Dihitung dari transaksi paid terakhir. Jika belum pernah transaksi, hari dihitung dari tanggal daftar.</p>
+          </div>
+          <p v-if="stats.segment_new_no_txn" class="text-xs text-slate-500">
+            {{ formatNumber(stats.segment_new_no_txn) }} member baru belum transaksi
+          </p>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4">
+          <button type="button" @click="filterBySegment('active')" :class="['text-left bg-white rounded-xl shadow-lg p-4 border-l-4 border-green-500 transition', segmentFilter === 'active' ? 'ring-2 ring-green-400' : 'hover:shadow-xl']">
+            <p class="text-sm text-gray-600">Active</p>
+            <p class="text-2xl font-bold text-gray-800">{{ formatNumber(stats.segment_active || 0) }}</p>
+            <p class="text-xs text-gray-500 mt-1">Transaksi dalam 30 hari</p>
+          </button>
+          <button type="button" @click="filterBySegment('at_risk')" :class="['text-left bg-white rounded-xl shadow-lg p-4 border-l-4 border-amber-500 transition', segmentFilter === 'at_risk' ? 'ring-2 ring-amber-400' : 'hover:shadow-xl']">
+            <p class="text-sm text-gray-600">At Risk</p>
+            <p class="text-2xl font-bold text-gray-800">{{ formatNumber(stats.segment_at_risk || 0) }}</p>
+            <p class="text-xs text-gray-500 mt-1">Tidak transaksi 31–60 hari</p>
+          </button>
+          <button type="button" @click="filterBySegment('dormant')" :class="['text-left bg-white rounded-xl shadow-lg p-4 border-l-4 border-orange-500 transition', segmentFilter === 'dormant' ? 'ring-2 ring-orange-400' : 'hover:shadow-xl']">
+            <p class="text-sm text-gray-600">Dormant</p>
+            <p class="text-2xl font-bold text-gray-800">{{ formatNumber(stats.segment_dormant || 0) }}</p>
+            <p class="text-xs text-gray-500 mt-1">Tidak transaksi 61–90 hari</p>
+          </button>
+          <button type="button" @click="filterBySegment('lost')" :class="['text-left bg-white rounded-xl shadow-lg p-4 border-l-4 border-red-500 transition', segmentFilter === 'lost' ? 'ring-2 ring-red-400' : 'hover:shadow-xl']">
+            <p class="text-sm text-gray-600">Lost</p>
+            <p class="text-2xl font-bold text-gray-800">{{ formatNumber(stats.segment_lost || 0) }}</p>
+            <p class="text-xs text-gray-500 mt-1">Tidak transaksi lebih dari 90 hari</p>
+          </button>
+          <button type="button" @click="filterBySegment('high_value')" :class="['text-left bg-white rounded-xl shadow-lg p-4 border-l-4 border-purple-500 transition', segmentFilter === 'high_value' ? 'ring-2 ring-purple-400' : 'hover:shadow-xl']">
+            <p class="text-sm text-gray-600">High Value</p>
+            <p class="text-2xl font-bold text-gray-800">{{ formatNumber(stats.segment_high_value || 0) }}</p>
+            <p class="text-xs text-gray-500 mt-1">Spending ≥ {{ stats.high_value_threshold_formatted || 'Rp 0' }}</p>
+          </button>
+        </div>
+      </div>
+
              <!-- Filters -->
        <div class="mb-4 flex gap-4 flex-wrap">
          <select v-model="statusFilter" class="form-input rounded-xl">
            <option value="">Semua Status</option>
            <option value="active">Aktif</option>
            <option value="inactive">Tidak Aktif</option>
+         </select>
+
+         <select v-model="segmentFilter" class="form-input rounded-xl">
+           <option value="">Semua Segmen</option>
+           <option value="active">Active</option>
+           <option value="at_risk">At Risk</option>
+           <option value="dormant">Dormant</option>
+           <option value="lost">Lost</option>
+           <option value="high_value">High Value</option>
+           <option value="new_no_txn">Baru, belum transaksi</option>
          </select>
 
          <select v-model="pointBalanceFilter" class="form-input rounded-xl">
@@ -954,6 +1035,7 @@ function formatDate(dateString) {
                 <i v-if="filters.sort === 'last_spending'" :class="filters.direction === 'desc' ? 'fa-solid fa-sort-down' : 'fa-solid fa-sort-up'" class="ml-1"></i>
                 <i v-else class="fa-solid fa-sort ml-1 text-purple-300"></i>
               </th>
+              <th class="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider">Segmen</th>
               <th class="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider cursor-pointer hover:bg-purple-700 transition" @click="changeSort('status_aktif')">
                 Status
                 <i v-if="filters.sort === 'status_aktif'" :class="filters.direction === 'desc' ? 'fa-solid fa-sort-down' : 'fa-solid fa-sort-up'" class="ml-1"></i>
@@ -1040,6 +1122,17 @@ function formatDate(dateString) {
                   </div>
                 </div>
               </td>
+              <td class="px-4 py-2">
+                <div class="flex flex-col items-start gap-1">
+                  <span :class="['text-xs font-semibold px-2 py-1 rounded-full', segmentBadgeClass(member.segment)]">
+                    {{ member.segment_label || '-' }}
+                  </span>
+                  <span v-if="member.is_high_value" class="text-xs font-semibold px-2 py-1 rounded-full bg-purple-100 text-purple-800">
+                    High Value
+                  </span>
+                  <span class="text-xs text-gray-500">{{ member.segment_criteria }}</span>
+                </div>
+              </td>
               <td class="px-4 py-2 whitespace-nowrap">
                 <div class="flex items-center">
                   <div :class="[
@@ -1087,7 +1180,7 @@ function formatDate(dateString) {
               </td>
             </tr>
             <tr v-if="members.data.length === 0">
-              <td colspan="9" class="text-center py-8 text-gray-400">Tidak ada data member</td>
+              <td colspan="10" class="text-center py-8 text-gray-400">Tidak ada data member</td>
             </tr>
           </tbody>
         </table>

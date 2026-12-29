@@ -7,6 +7,7 @@ use App\Http\Traits\WritesActivityLogTrait;
 use App\Models\MemberAppsMember;
 use App\Models\MemberAppsPointEarning;
 use App\Models\MemberAppsPointTransaction;
+use App\Services\MemberSegmentService;
 use App\Services\PointEarningService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -26,6 +27,7 @@ class MemberController extends Controller
     public function index(Request $request)
     {
         $query = MemberAppsMember::query();
+        $segmentService = app(MemberSegmentService::class);
 
         // Search functionality
         if ($request->filled('search')) {
@@ -52,6 +54,11 @@ class MemberController extends Controller
             if ($request->exclusive === 'yes') {
                 $query->where('is_exclusive_member', true);
             }
+        }
+
+        // Filter segmen transaksi: Active, At Risk, Dormant, Lost, High Value.
+        if ($request->filled('segment')) {
+            $segmentService->applyFilter($query, $request->segment);
         }
 
         // Filter by point balance (harus di SQL sebelum paginate)
@@ -183,7 +190,7 @@ class MemberController extends Controller
         }
 
         // Calculate point balance and spending for each member
-        $members->getCollection()->transform(function ($member) use ($spendingByMemberId, $totalSpendingByMemberId, $lastSpendingByMemberId, $lastPointOutletByMemberPk) {
+        $members->getCollection()->transform(function ($member) use ($spendingByMemberId, $totalSpendingByMemberId, $lastSpendingByMemberId, $lastPointOutletByMemberPk, $segmentService) {
             // Use just_points from member_apps_members table
             $member->point_balance = $member->just_points ?? 0;
             $member->point_balance_formatted = number_format($member->point_balance, 0, ',', '.');
@@ -233,6 +240,15 @@ class MemberController extends Controller
             $member->exclusive_member = $member->is_exclusive_member ? 'Y' : 'N';
             $member->status_block = 'N'; // Not available in new table, default to 'N'
             $member->email_verified_at = $member->email_verified_at; // Include email verification status
+
+            // Segmen recency dan High Value dihitung dari order paid, bukan dari status akun.
+            $segment = $segmentService->describe($member->member_id, $member->created_at);
+            $member->segment = $segment['segment'];
+            $member->segment_label = $segment['segment_label'];
+            $member->segment_criteria = $segment['segment_criteria'];
+            $member->days_without_transaction = $segment['days_without_transaction'];
+            $member->segment_basis = $segment['segment_basis'];
+            $member->is_high_value = $segment['is_high_value'];
             
             return $member;
         });
@@ -285,13 +301,14 @@ class MemberController extends Controller
         $stats['total_point_earned_formatted'] = number_format($stats['total_point_earned'], 0, ',', '.');
         $stats['total_point_redeemed_formatted'] = number_format($stats['total_point_redeemed'], 0, ',', '.');
         $stats['total_point_balance_formatted'] = number_format($stats['total_point_balance'], 0, ',', '.');
+        $stats = array_merge($stats, $segmentService->stats());
 
         // Count unverified members (email_verified_at is null)
         $unverifiedCount = MemberAppsMember::whereNull('email_verified_at')->count();
 
         return Inertia::render('Members/Index', [
             'members' => $members,
-            'filters' => $request->only(['search', 'status', 'point_balance', 'block_status', 'exclusive', 'sort', 'direction', 'per_page']),
+            'filters' => $request->only(['search', 'status', 'segment', 'point_balance', 'block_status', 'exclusive', 'sort', 'direction', 'per_page']),
             'stats' => $stats,
             'unverifiedCount' => $unverifiedCount,
         ]);
@@ -730,6 +747,7 @@ class MemberController extends Controller
         $validated = $request->validate([
             'search' => 'nullable|string|max:255',
             'status' => 'nullable|in:active,inactive',
+            'segment' => 'nullable|in:active,at_risk,dormant,lost,high_value,new_no_txn',
             'point_balance' => 'nullable|in:positive,negative,zero,high',
             'tier' => 'nullable|string|max:50',
             'sort' => 'nullable|string|max:50',
