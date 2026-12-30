@@ -220,7 +220,13 @@
 
       <!-- Items Table -->
       <div class="bg-white rounded-xl shadow-lg overflow-hidden">
-        <h3 class="text-lg font-semibold text-gray-800 p-6 mb-0 border-b">Items ({{ stockOpname.items?.length || 0 }})</h3>
+        <div class="flex flex-col gap-2 border-b p-6 sm:flex-row sm:items-center sm:justify-between">
+          <h3 class="text-lg font-semibold text-gray-800 mb-0">Items ({{ stockOpname.items?.length || 0 }})</h3>
+          <div class="rounded-lg bg-gray-100 px-4 py-2 text-right">
+            <div class="text-xs font-semibold uppercase text-gray-500">Grand Total Input</div>
+            <div class="text-lg font-bold text-gray-900 tabular-nums">{{ formatNumber(grandTotal) }}</div>
+          </div>
+        </div>
         <div class="overflow-x-auto">
           <table class="min-w-full divide-y divide-gray-200">
             <thead class="bg-gray-50">
@@ -250,15 +256,15 @@
                 </td>
                 <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-700">
                   <div>
-                    S: {{ formatNumber(item.qty_physical_small) }}
+                    S: {{ formatPhysicalQty(item.qty_physical_small) }}
                     <span v-if="getUnitName(item, 'small')" class="text-xs text-gray-500">{{ getUnitName(item, 'small') }}</span>
                   </div>
                   <div>
-                    M: {{ formatNumber(item.qty_physical_medium) }}
+                    M: {{ formatPhysicalQty(item.qty_physical_medium) }}
                     <span v-if="getUnitName(item, 'medium')" class="text-xs text-gray-500">{{ getUnitName(item, 'medium') }}</span>
                   </div>
                   <div>
-                    L: {{ formatNumber(item.qty_physical_large) }}
+                    L: {{ formatPhysicalQty(item.qty_physical_large) }}
                     <span v-if="getUnitName(item, 'large')" class="text-xs text-gray-500">{{ getUnitName(item, 'large') }}</span>
                   </div>
                 </td>
@@ -398,6 +404,17 @@ const processing = ref(false);
 
 const showDifferences = computed(() => props.stockOpname?.status === 'APPROVED');
 
+// Grand total hanya menjumlah item yang qty fisiknya sudah diisi, supaya salah input kelihatan.
+const grandTotal = computed(() => {
+  const items = props.stockOpname?.items || [];
+  return items.reduce((total, item) => {
+    if (item.qty_physical_small === null || item.qty_physical_small === undefined || item.qty_physical_small === '') {
+      return total;
+    }
+    return total + (Number(item.qty_physical_small) || 0) * (Number(item.mac_before) || 0);
+  }, 0);
+});
+
 // Process & Update Inventory hanya untuk opname akhir bulan atau tgl 1 (biasanya ~23:00 akhir bulan s/d ~05:00 tgl 1)
 function isOpnameDateEligibleForProcess(opnameDate) {
   if (!opnameDate) return false;
@@ -433,6 +450,12 @@ function formatDateTime(date) {
 function formatNumber(val) {
   if (val == null) return '0';
   return Number(val).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// Qty fisik yang belum diisi ditampilkan strip, bukan 0, supaya tidak terlihat seperti input hilang.
+function formatPhysicalQty(val) {
+  if (val === null || val === undefined || val === '') return '-';
+  return formatNumber(val);
 }
 
 function formatCurrency(val) {

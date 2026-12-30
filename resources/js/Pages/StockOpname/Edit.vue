@@ -33,7 +33,7 @@
         </Link>
       </div>
 
-      <form @submit.prevent="submitForm" class="bg-white rounded-xl shadow-lg p-3 sm:p-6">
+      <form @submit.prevent="submitForm" @keydown="onOpnameFormKeydown" class="bg-white rounded-xl shadow-lg p-3 sm:p-6">
         <div
           v-if="stockOpname.status === 'REJECTED'"
           class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
@@ -461,6 +461,17 @@
                   </template>
                 </template>
               </tbody>
+              <tfoot class="bg-gray-100 border-t-2 border-gray-400">
+                <tr>
+                  <td class="px-4 py-4 text-right font-bold text-gray-900" colspan="6">
+                    GRAND TOTAL
+                  </td>
+                  <td class="px-3 py-4 text-right font-bold text-gray-900 text-lg">
+                    {{ formatNumber(grandTotal) }}
+                  </td>
+                  <td class="px-3 py-4" colspan="2"></td>
+                </tr>
+              </tfoot>
             </table>
           </div>
 
@@ -671,6 +682,15 @@
         <div v-else-if="form.items.length === 0 && form.outlet_id && form.warehouse_outlet_id" class="text-center py-8 text-gray-500">
           <i class="fa-solid fa-inbox text-4xl mb-4"></i>
           <p>Tidak ada item untuk outlet dan warehouse outlet yang dipilih.</p>
+        </div>
+
+        <!-- Grand total tetap terlihat saat input dan saat Enter, supaya salah ketik bisa langsung dicek. -->
+        <div
+          v-if="form.items.length > 0"
+          class="sticky bottom-0 z-20 mt-4 flex items-center justify-between rounded-lg border border-gray-300 bg-gray-100 px-4 py-3 shadow"
+        >
+          <span class="font-bold text-gray-900">GRAND TOTAL</span>
+          <span class="font-bold text-gray-900 text-lg tabular-nums">{{ formatNumber(grandTotal) }}</span>
         </div>
 
         <!-- Submit Button -->
@@ -1413,6 +1433,30 @@ function reorderApprover(fromIndex, toIndex) {
   form.approvers.splice(toIndex, 0, approver);
   triggerAutosave();
 }
+
+// Enter di kotak qty tidak boleh menyimpan form. Kalau form tersimpan, halaman pindah dan grand total hilang.
+function onOpnameFormKeydown(event) {
+  if (event.key !== 'Enter') return;
+  const target = event.target;
+  if (!target || target.tagName === 'TEXTAREA' || target.tagName === 'BUTTON') return;
+
+  event.preventDefault();
+
+  if (target.matches?.('input[inputmode="decimal"]')) {
+    const inputs = [...event.currentTarget.querySelectorAll('input[inputmode="decimal"]:not([readonly])')];
+    const index = inputs.indexOf(target);
+    if (index >= 0 && index < inputs.length - 1) {
+      inputs[index + 1].focus();
+      inputs[index + 1].select?.();
+    }
+  }
+}
+
+// Grand total memakai qty fisik small dikali last cost, sama seperti subtotal per item.
+const grandTotal = computed(() => {
+  if (!form.items || form.items.length === 0) return 0;
+  return form.items.reduce((total, item) => total + getTotalMAC(item), 0);
+});
 
 function submitForm() {
   if (form.items.length === 0) {
