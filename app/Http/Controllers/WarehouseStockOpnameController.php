@@ -141,8 +141,10 @@ class WarehouseStockOpnameController extends Controller
                   ->orWhere('s.qty_large', '>', 0);
             });
 
-        // Filter by warehouse division if provided
-        if ($warehouseDivisionId) {
+        // Main Store memisahkan Dry Store dan Perishable lewat divisi item.
+        // Gudang MK menyimpan bahan gramasi yang master divisinya Dry Store atau Perishable,
+        // jadi opname MK tetap menampilkan semua item berstok di gudang itu.
+        if ($warehouseDivisionId && !$this->isMkWarehouse($warehouseId)) {
             $query->where('i.warehouse_division_id', $warehouseDivisionId);
         }
 
@@ -1186,6 +1188,17 @@ class WarehouseStockOpnameController extends Controller
             return 0.0;
         }
         return (float) $value;
+    }
+
+    /**
+     * Gudang MK1 dan MK2 memakai divisi hanya sebagai penanda opname.
+     * Daftar itemnya mengikuti stok gudang, termasuk bahan gramasi.
+     */
+    private function isMkWarehouse($warehouseId): bool
+    {
+        $code = strtoupper((string) DB::table('warehouses')->where('id', $warehouseId)->value('code'));
+
+        return in_array($code, ['MK1', 'MK2'], true);
     }
 
     private function generateOpnameNumber()
